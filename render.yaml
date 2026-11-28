@@ -1,0 +1,7 @@
+# Optional: one-click deploy of the live link on Render (render.com -> New -> Blueprint).
+services:
+  - type: web
+    name: sayslip
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health

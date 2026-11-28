@@ -1,0 +1,40 @@
+{"text": "haan", "intent": "yes", "wage": 600}
+{"text": "haan ji sahi hai", "intent": "yes", "wage": 600}
+{"text": "avunu", "intent": "yes", "wage": 600}
+{"text": "అవును", "intent": "yes", "wage": 600}
+{"text": "हाँ ठीक है", "intent": "yes", "wage": 600}
+{"text": "yes correct", "intent": "yes", "wage": 600}
+{"text": "haan 600", "intent": "yes", "wage": 600}
+{"text": "sare", "intent": "yes", "wage": 600}
+{"text": "हां जी बिल्कुल सही", "intent": "yes", "wage": 600}
+{"text": "అవును సరే", "intent": "yes", "wage": 600}
+{"text": "yes that is right", "intent": "yes", "wage": 600}
+{"text": "ji haan", "intent": "yes", "wage": 600}
+{"text": "nahi", "intent": "no", "wage": 600}
+{"text": "galat hai", "intent": "no", "wage": 600}
+{"text": "kaadu", "intent": "no", "wage": 600}
+{"text": "కాదు", "intent": "no", "wage": 600}
+{"text": "नहीं", "intent": "no", "wage": 600}
+{"text": "no wrong", "intent": "no", "wage": 600}
+{"text": "नहीं गलत है", "intent": "no", "wage": 600}
+{"text": "that is wrong", "intent": "no", "wage": 600}
+{"text": "nahi 700", "intent": "corrected_amount", "wage": 600}
+{"text": "saat sau", "intent": "corrected_amount", "wage": 600}
+{"text": "kaadu edu vandalu", "intent": "corrected_amount", "wage": 600}
+{"text": "no it was 650", "intent": "corrected_amount", "wage": 600}
+{"text": "नहीं साढ़े छह सौ", "intent": "corrected_amount", "wage": 600}
+{"text": "haan 700", "intent": "corrected_amount", "wage": 600}
+{"text": "కాదు 700", "intent": "corrected_amount", "wage": 600}
+{"text": "mujhe 800 milna chahiye", "intent": "corrected_amount", "wage": 600}
+{"text": "kya", "intent": "unclear", "wage": 600}
+{"text": "haan nahi", "intent": "unclear", "wage": 600}
+{"text": "hello hello", "intent": "unclear", "wage": 600}
+{"text": "emiti", "intent": "unclear", "wage": 600}
+{"text": "not correct", "intent": "unclear", "wage": 600}
+{"text": "pata nahi haan", "intent": "unclear", "wage": 600}
+{"text": "baad mein batati hoon", "intent": "unclear", "wage": 600}
+{"text": "मुझे समझ नहीं आया", "intent": "unclear", "wage": 600}
+{"text": "", "intent": "silence", "wage": 600}
+{"text": "   ", "intent": "silence", "wage": 600}
+{"text": "...", "intent": "silence", "wage": 600}
+{"text": "?", "intent": "silence", "wage": 600}

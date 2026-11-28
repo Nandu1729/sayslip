@@ -17,7 +17,7 @@ With Sayslip:
 docker compose up
 ```
 
-Open http://localhost:8000. No `.env` file and no API keys are needed.
+Open **http://localhost:8000** (not `0.0.0.0:8000`: browsers block the microphone there). No `.env` file and no API keys are needed.
 
 Voice uses the browser's own speech engine, so use **Chrome** (desktop or Android) and allow the microphone. Every voice step also has a tap fallback, so the whole loop can be tested without a microphone.
 
@@ -77,6 +77,12 @@ python -m pytest -q
 uvicorn app.main:app --reload --port 8000
 ```
 
+```bash
+python scripts/eval.py
+```
+
+`scripts/eval.py` scores the pipeline on the sentences in `samples/` and writes [docs/eval.md](docs/eval.md) with numbers from that run, including a held-out set that was never used to tune the rules.
+
 156 tests run with no keys and no network: number parsing (50+ phrases), extraction, reply intents with the zero-false-seal check, the status machine, seal integrity for every field, link expiry, escalation with a moved clock, balance, and the HTTP API.
 
 ## Layout
@@ -91,6 +97,8 @@ app/db.py           SQLite schema and demo people
 app/main.py         HTTP routes
 web/                contractor, worker and builder screens (plain HTML, CSS, JS)
 config/templates.json  the lines the worker hears, per language
+samples/            evaluation sentences and replies
+scripts/eval.py     the evaluation harness
 tests/              the test suite
 docs/               pitch deck and demo script
 ```

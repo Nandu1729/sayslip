@@ -24,6 +24,12 @@ BALANCE = {"baaki", "baki", "balance", "bakaya", "migilindi", "baakee",
            "बाकी", "बकाया", "బాకీ", "మిగిలింది", "బ్యాలెన్స్"}
 
 
+# "I did not understand", "say it again", "I don't know": never a yes, and not a dispute.
+CONFUSED = {"samajh", "samjha", "samjhi", "समझ", "ardham", "అర్థం", "understand", "understood",
+            "pata", "पता", "teliyadu", "తెలియదు", "kya", "क्या", "emiti", "ఏమిటి", "enti", "what",
+            "again", "repeat", "phir", "फिर", "dobara", "दोबारा", "malli", "మళ్ళీ", "baad", "later"}
+
+
 @dataclass
 class Intent:
     kind: str                 # yes | no | corrected_amount | balance | unclear | silence
@@ -42,6 +48,9 @@ def classify(reply: str, expected_amount: int | None = None) -> Intent:
 
     said_yes = bool(words & YES)
     said_no = bool(words & NO)
+
+    if words & CONFUSED and not amounts:
+        return Intent("unclear")
 
     if said_yes and said_no:
         return Intent("unclear")

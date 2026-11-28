@@ -42,6 +42,7 @@
 </main>
 
 <script type="module">
+import * as V from "/static/voice.js";
 import { api, listen, canListen, rupees, esc, badge, toast, MIC_SVG } from "/static/voice.js";
 
 const $ = (s) => document.querySelector(s);
@@ -58,9 +59,9 @@ document.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => {
   document.querySelectorAll("[data-lang]").forEach((x) => x.setAttribute("aria-pressed", x === b));
 }));
 
-if (!(await canListen())) {
+if (!(await canListen()) || !V.secure) {
   $("#noMic").open = true;
-  $("#micHint").textContent = "This browser has no speech recognition. Use Chrome, or a sample below.";
+  $("#micHint").textContent = V.micProblem || "This browser has no speech recognition. Use Google Chrome, or a sample below.";
 }
 
 async function capture(text) {
@@ -80,14 +81,14 @@ $("#mic").onclick = async () => {
     const s = session; session = null;
     mic.classList.remove("live"); mic.lastChild.textContent = "Speak";
     const text = await s.stop();
-    if (text === "__denied__") { $("#noMic").open = true; return toast("Speech recognition is not available here. Use a sample or type."); }
+    if (text === "__denied__") { $("#noMic").open = true; $("#heard").textContent = V.micProblem; return toast(V.micProblem || "Speech recognition is not available here. Use a sample or type."); }
     return capture(text);
   }
   try {
     $("#heard").classList.remove("hidden"); $("#heard").textContent = "Listening…";
     session = await listen(lang, { continuous: true, onText: (t) => ($("#heard").textContent = t || "Listening…") });
     mic.classList.add("live"); mic.lastChild.textContent = "Tap to finish";
-  } catch (e) { $("#noMic").open = true; toast("Microphone is not available here. Use a sample or type."); }
+  } catch (e) { $("#noMic").open = true; $("#heard").textContent = V.micProblem || e.message; toast(V.micProblem || "Microphone is not available here. Use a sample or type."); }
 };
 document.querySelectorAll(".sample").forEach((b) => (b.onclick = () => capture(b.textContent)));
 $("#typed").onsubmit = (e) => { e.preventDefault(); capture($("#typedText").value); $("#typedText").value = ""; };

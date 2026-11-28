@@ -10,6 +10,7 @@
 <main class="call" id="screen" aria-live="polite"></main>
 
 <script type="module">
+import * as V from "/static/voice.js";
 import { api, listen, canListen, speak, stopSpeaking, rupees, esc, MIC_SVG } from "/static/voice.js";
 
 const token = location.pathname.split("/").pop();
@@ -36,7 +37,7 @@ try { info = await api(`/api/confirm/${token}`); }
 catch (e) { screen.innerHTML = `<div class="final other">${ALERT}${esc(e.message)}</div><a class="btn ghost" style="color:#fff;border-color:#fff" href="/">Back to Sayslip</a>`; throw e; }
 t = TEXT[info.lang] || TEXT.en;
 document.documentElement.lang = info.lang;
-micOK = await canListen();
+micOK = (await canListen()) && V.secure;
 
 if (info.status !== "sent") final(info.status, "");
 else ring();
@@ -91,9 +92,9 @@ function hear() {
       const text = await mine.done;
       if (session !== mine) return;          // a demo button answered first
       session = null;
-      if (text === "__denied__") { micOK = false; document.querySelector("#demo").open = true; document.querySelector("#heard").textContent = "Speech recognition is not available in this browser. Tap a reply below."; return; }
+      if (text === "__denied__") { micOK = false; document.querySelector("#demo").open = true; document.querySelector("#heard").textContent = (V.micProblem || "Speech recognition is not available in this browser.") + " Tap a reply below."; return; }
       if (resolveReply) { resolveReply = null; resolve(text); }
-    } catch (e) { micOK = false; const d = document.querySelector("#demo"); if (d) d.open = true; }
+    } catch (e) { micOK = false; const d = document.querySelector("#demo"); if (d) d.open = true; const h = document.querySelector("#heard"); if (h) h.textContent = (V.micProblem || e.message) + " Tap a reply below."; }
   });
 }
 

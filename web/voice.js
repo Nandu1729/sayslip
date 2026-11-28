@@ -1,6 +1,19 @@
 // Speech in and out. Uses the browser's own speech engines by default (no key),
 // or the server's Sarvam adapter when SPEECH_PROVIDER=sarvam and a key is set.
+// Browsers only allow the microphone on https:// or localhost. Docker prints
+// http://0.0.0.0:8000, which is neither, so send that to localhost.
+if (location.hostname === "0.0.0.0") location.replace(location.href.replace("//0.0.0.0", "//localhost"));
+
 const LANG = { te: "te-IN", hi: "hi-IN", en: "en-IN" };
+export const secure = window.isSecureContext;
+export let micProblem = secure ? "" : "The microphone only works on https:// or http://localhost. Open this page from one of those.";
+const WHY = {
+  "not-allowed": "Microphone permission is blocked. Click the lock icon in the address bar and allow the microphone.",
+  "service-not-allowed": "Speech recognition is blocked in this browser. Use Google Chrome.",
+  "network": "The browser's speech service could not be reached. Check the internet connection, or use Google Chrome.",
+  "audio-capture": "No microphone was found on this device.",
+  "language-not-supported": "This browser cannot recognise that language. Try another language chip or Google Chrome.",
+};
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 export const api = async (path, options = {}) => {
@@ -26,7 +39,8 @@ export const canListen = async () =>
 // by itself after the speaker pauses (worker).
 export async function listen(lang, { onText = () => {}, continuous = false, maxMs = 9000 } = {}) {
   if (await useServer()) return listenServer(lang, { continuous, maxMs });
-  if (!SR) throw new Error("no-speech-recognition");
+  if (!SR) { micProblem = "This browser has no speech recognition. Use Google Chrome."; throw new Error(micProblem); }
+  if (!secure) throw new Error(micProblem);
 
   const rec = new SR();
   rec.lang = LANG[lang] || "en-IN";
@@ -45,12 +59,13 @@ export async function listen(lang, { onText = () => {}, continuous = false, maxM
   };
   // "no-speech" is real silence. Anything else (permission refused, no network to
   // the speech service, unsupported language) means the mic cannot be used here.
-  rec.onerror = (ev) => { if (ev.error !== "no-speech" && ev.error !== "aborted") { stopped = true; finish("__denied__"); } };
+  rec.onerror = (ev) => { if (ev.error !== "no-speech" && ev.error !== "aborted") { micProblem = WHY[ev.error] || `Speech recognition failed (${ev.error}).`; stopped = true; finish("__denied__"); } };
   const startedAt = Date.now();
+  rec.onstart = () => { micProblem = ""; };
   rec.onend = () => {
     const text = (finalText + interim).trim();
     // An engine that gives up at once, with nothing heard, is not working here.
-    if (!text && !stopped && Date.now() - startedAt < 1500) return finish("__denied__");
+    if (!text && !stopped && Date.now() - startedAt < 1500) { micProblem ||= "Speech recognition stopped at once. Use Google Chrome and allow the microphone."; return finish("__denied__"); }
     if (continuous && !stopped) { try { rec.start(); return; } catch (e) { /* fall through */ } }
     finish(text);
   };
