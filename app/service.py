@@ -1,0 +1,320 @@
+"""Business rules: the status machine, the worker conversation, sealing, disputes."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from . import db
+from .extraction import extract_rows
+from .intents import classify
+
+TEMPLATES = json.loads(
+    (Path(__file__).resolve().parent.parent / "config" / "templates.json").read_text("utf8"))
+
+ALLOWED = {
+    "draft": {"sent"},
+    "sent": {"confirmed", "disputed", "needs_follow_up"},
+    "disputed": {"sent", "escalated"},
+    "escalated": {"sent"},
+    "needs_follow_up": {"sent"},
+    "confirmed": set(),          # sealed: nothing may follow
+}
+MAX_UNCLEAR = 3        # ask, repeat twice, then stop
+MAX_CANNOT_TALK = 3
+MONEY_FIELDS = ("wage", "advance", "deduction", "paid_today")
+
+
+class RuleError(Exception):
+    """A request that breaks a product rule. Becomes an HTTP 4xx."""
+    def __init__(self, message: str, code: int = 409):
+        super().__init__(message)
+        self.code = code
+
+
+def setting(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def redact(text: str) -> str:
+    """Never keep ID numbers, OTPs or account numbers that someone says aloud."""
+    return re.sub(r"\b\d{4}[\s-]\d{4}[\s-]\d{4}\b|\b\d{6,}\b", "[number removed]", text or "")
+
+
+# --- entries -----------------------------------------------------------------
+
+def get_entry(entry_id: int) -> dict:
+    e = db.one("""SELECT e.*, w.name AS worker_name, w.lang AS worker_lang,
+                         c.name AS contractor_name
+                  FROM entries e LEFT JOIN workers w ON w.id = e.worker_id
+                  LEFT JOIN contractors c ON c.id = e.contractor_id WHERE e.id = ?""", (entry_id,))
+    if not e:
+        raise RuleError("Entry not found", 404)
+    return e
+
+
+def move(entry: dict, new_status: str, detail: str = "") -> None:
+    if new_status not in ALLOWED.get(entry["status"], set()):
+        raise RuleError(f"Cannot move an entry from {entry['status']} to {new_status}")
+    db.run("UPDATE entries SET status = ? WHERE id = ?", (new_status, entry["id"]))
+    db.log(entry["id"], f"{entry['status']}->{new_status}", detail)
+    entry["status"] = new_status
+
+
+def capture(transcript: str, contractor_id: int, day: str | None = None) -> list[dict]:
+    """Save a spoken wage sentence as draft rows."""
+    transcript = redact(transcript).strip()
+    if not transcript:
+        raise RuleError("Nothing was heard. Hold the button and speak.", 422)
+    day = day or db.now().date().isoformat()
+    out = []
+    for row in extract_rows(transcript, db.workers()):
+        if row["worker_id"]:
+            # Saying a worker's line again replaces her unsent draft for the day.
+            db.run("DELETE FROM entries WHERE worker_id=? AND day=? AND contractor_id=? "
+                   "AND status='draft'", (row["worker_id"], day, contractor_id))
+            done = db.one("SELECT id FROM entries WHERE worker_id=? AND day=? AND contractor_id=? "
+                          "AND status!='draft'", (row["worker_id"], day, contractor_id))
+            if done:
+                row["flag"] = f"{row['worker_name']} already has a wage line for today."
+        eid = db.run(
+            "INSERT INTO entries (contractor_id, worker_id, day, wage, advance, deduction, "
+            "paid_today, flag, transcript, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (contractor_id, row["worker_id"], day, row["wage"], row["advance"], row["deduction"],
+             row["paid_today"], row["flag"], transcript, db.iso()))
+        db.log(eid, "captured", transcript)
+        out.append(get_entry(eid))
+    return out
+
+
+def edit_entry(entry_id: int, changes: dict) -> dict:
+    e = get_entry(entry_id)
+    if e["status"] not in ("draft", "disputed", "escalated", "needs_follow_up"):
+        raise RuleError(f"A {e['status']} entry cannot be edited")
+    fields = {k: v for k, v in changes.items()
+              if k in MONEY_FIELDS + ("worker_id",) and v is not None}
+    for k, v in fields.items():
+        if int(v) < 0:
+            raise RuleError("Amounts cannot be negative", 422)
+        db.run(f"UPDATE entries SET {k} = ? WHERE id = ?", (int(v), entry_id))
+    if fields:
+        db.run("UPDATE entries SET flag = '' WHERE id = ?", (entry_id,))  # a person checked it
+        db.log(entry_id, "edited", json.dumps(fields))
+    return get_entry(entry_id)
+
+
+def delete_draft(entry_id: int) -> None:
+    if get_entry(entry_id)["status"] != "draft":
+        raise RuleError("Only drafts can be deleted")
+    db.run("DELETE FROM entries WHERE id = ?", (entry_id,))
+
+
+def send(entry_ids: list[int]) -> list[dict]:
+    """Move drafts (or fixed disputes) to sent and issue one private link each."""
+    entries = [get_entry(i) for i in entry_ids]
+    for e in entries:
+        if not e["worker_id"] or e["flag"] or not e["wage"]:
+            raise RuleError(f"Fix the flagged row for {e['worker_name'] or 'unknown worker'} first", 422)
+        if "sent" not in ALLOWED.get(e["status"], set()):
+            raise RuleError(f"A {e['status']} entry cannot be sent")
+    ttl = timedelta(hours=setting("LINK_TTL_HOURS", 24))
+    for e in entries:
+        move(e, "sent")
+        db.run("UPDATE entries SET token=?, token_expires=?, stage='consent', unclear_count=0, "
+               "cannot_talk_count=0, sent_at=? WHERE id=?",
+               (secrets.token_urlsafe(12), db.iso(db.now() + ttl), db.iso(), e["id"]))
+        db.run("UPDATE disputes SET status='resolved', resolved_at=? "
+               "WHERE entry_id=? AND status IN ('open','escalated')", (db.iso(), e["id"]))
+    return [get_entry(e["id"]) for e in entries]
+
+
+# --- what the worker hears ---------------------------------------------------
+
+def line(lang: str, key: str, **values) -> str:
+    return TEMPLATES.get(lang, TEMPLATES["en"])[key].format(**values)
+
+
+def question(e: dict) -> str:
+    lang = e["worker_lang"]
+    parts = [line(lang, "q_wage", contractor=e["contractor_name"], wage=e["wage"])]
+    if e["advance"]:
+        parts.append(line(lang, "q_advance", advance=e["advance"]))
+    if e["deduction"]:
+        parts.append(line(lang, "q_deduction", deduction=e["deduction"]))
+    if e["paid_today"]:
+        parts.append(line(lang, "q_paid", paid_today=e["paid_today"]))
+    parts.append(line(lang, "q_ask"))
+    return " ".join(parts)
+
+
+def prompt_for(e: dict) -> str:
+    lang = e["worker_lang"]
+    if e["stage"] == "consent":
+        return line(lang, "consent", name=e["worker_name"])
+    if e["stage"] == "sayback":
+        return line(lang, "sayback")
+    return question(e)
+
+
+def entry_by_token(token: str) -> dict:
+    row = db.one("SELECT id, token_expires FROM entries WHERE token = ?", (token,))
+    if not row:
+        raise RuleError("This link is not valid", 404)
+    if datetime.fromisoformat(row["token_expires"]) < db.now():
+        raise RuleError("This link has expired. Ask the contractor to send it again.", 410)
+    return get_entry(row["id"])
+
+
+def balance(worker_id: int) -> int:
+    """Money still owed to the worker across her sealed wage days."""
+    row = db.one("SELECT COALESCE(SUM(wage - advance - deduction - paid_today), 0) AS b "
+                 "FROM entries WHERE worker_id = ? AND status = 'confirmed'", (worker_id,))
+    return int(row["b"]) if row else 0
+
+
+def reply(token: str, text: str) -> dict:
+    """One spoken reply from the worker. Returns what to say next."""
+    e = entry_by_token(token)
+    lang = e["worker_lang"]
+    text = redact(text).strip()
+
+    def result(say: str, done: bool, intent: str) -> dict:
+        fresh = get_entry(e["id"])
+        return {"say": say, "done": done, "intent": intent, "heard": text,
+                "status": fresh["status"], "stage": fresh["stage"]}
+
+    if e["status"] != "sent":
+        return result("", True, "closed")
+
+    intent = classify(text, e["wage"])
+    db.log(e["id"], f"reply:{e['stage']}:{intent.kind}", text)
+
+    if intent.kind == "balance":
+        owed = line(lang, "balance", balance=balance(e["worker_id"]))
+        return result(f"{owed} {prompt_for(e)}", False, "balance")
+
+    if intent.kind in ("unclear", "silence"):
+        count = e["unclear_count"] + 1
+        db.run("UPDATE entries SET unclear_count = ? WHERE id = ?", (count, e["id"]))
+        if count >= MAX_UNCLEAR:
+            move(e, "needs_follow_up", "no clear answer")
+            return result(line(lang, "follow_up"), True, intent.kind)
+        return result(f"{line(lang, 'repeat')} {prompt_for(e)}", False, intent.kind)
+
+    if e["stage"] == "consent":
+        if intent.kind == "yes":
+            db.run("UPDATE entries SET stage='question', unclear_count=0 WHERE id=?", (e["id"],))
+            return result(question(e), False, "yes")
+        count = e["cannot_talk_count"] + 1
+        db.run("UPDATE entries SET cannot_talk_count = ? WHERE id = ?", (count, e["id"]))
+        if count >= MAX_CANNOT_TALK:
+            move(e, "needs_follow_up", "could not talk freely")
+            return result(line(lang, "follow_up"), True, "cannot_talk")
+        return result(line(lang, "cannot_talk"), True, "cannot_talk")
+
+    if intent.kind in ("no", "corrected_amount"):
+        return result(_dispute(e, intent.amount, text), True, intent.kind)
+
+    # A clear yes.
+    if e["stage"] == "question" and e["wage"] > setting("SAYBACK_LIMIT", 1000):
+        db.run("UPDATE entries SET stage='sayback', unclear_count=0 WHERE id=?", (e["id"],))
+        return result(line(lang, "sayback"), False, "yes")
+    if e["stage"] == "sayback" and intent.amount != e["wage"]:
+        # "Yes" is not enough here: she has to say the amount herself.
+        count = e["unclear_count"] + 1
+        db.run("UPDATE entries SET unclear_count = ? WHERE id = ?", (count, e["id"]))
+        if count >= MAX_UNCLEAR:
+            move(e, "needs_follow_up", "amount not said back")
+            return result(line(lang, "follow_up"), True, "unclear")
+        return result(f"{line(lang, 'repeat')} {line(lang, 'sayback')}", False, "unclear")
+
+    seal(e, text)
+    return result(line(lang, "sealed", wage=e["wage"]), True, "yes")
+
+
+def _dispute(e: dict, amount: int | None, text: str) -> str:
+    move(e, "disputed", text)
+    db.run("INSERT INTO disputes (entry_id, claimed_amount, reply_transcript, created_at) "
+           "VALUES (?,?,?,?)", (e["id"], amount, text, db.iso()))
+    return line(e["worker_lang"], "disputed")
+
+
+# --- sealing -----------------------------------------------------------------
+
+def canonical(record: dict) -> str:
+    return json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def seal_hash(record: dict) -> str:
+    return hashlib.sha256(canonical(record).encode("utf8")).hexdigest()
+
+
+def seal(e: dict, reply_text: str) -> str:
+    """Seal a confirmed line. Each seal includes the hash of the one before it."""
+    last = db.one("SELECT seal_hash FROM seals ORDER BY id DESC LIMIT 1")
+    record = {"entry_id": e["id"], "worker_id": e["worker_id"],
+              "contractor_id": e["contractor_id"], "day": e["day"],
+              **{f: e[f] for f in MONEY_FIELDS},
+              "reply": reply_text, "sealed_at": db.iso(),
+              "prev_hash": last["seal_hash"] if last else ""}
+    digest = seal_hash(record)
+    move(e, "confirmed", "sealed")
+    db.run("INSERT INTO seals (entry_id, record, sealed_at, prev_hash, seal_hash) VALUES (?,?,?,?,?)",
+           (e["id"], canonical(record), record["sealed_at"], record["prev_hash"], digest))
+    return digest
+
+
+def verify() -> dict:
+    """Recompute every seal. Any edited amount or broken chain shows up here."""
+    problems, prev = [], ""
+    seals = db.q("SELECT * FROM seals ORDER BY id")
+    for s in seals:
+        record = json.loads(s["record"])
+        if seal_hash(record) != s["seal_hash"]:
+            problems.append({"entry_id": s["entry_id"], "problem": "sealed record was altered"})
+        if record["prev_hash"] != prev:
+            problems.append({"entry_id": s["entry_id"], "problem": "chain is broken"})
+        entry = db.one("SELECT * FROM entries WHERE id = ?", (s["entry_id"],))
+        if not entry or any(entry[f] != record[f] for f in MONEY_FIELDS) or entry["status"] != "confirmed":
+            problems.append({"entry_id": s["entry_id"], "problem": "entry no longer matches its seal"})
+        prev = s["seal_hash"]
+    return {"sealed": len(seals), "ok": not problems, "problems": problems}
+
+
+# --- builder view ------------------------------------------------------------
+
+def dashboard() -> dict:
+    contractors = []
+    for c in db.q("SELECT * FROM contractors ORDER BY id"):
+        counts = {s: 0 for s in ("confirmed", "disputed", "sent", "needs_follow_up", "escalated")}
+        for row in db.q("SELECT status, COUNT(*) AS n FROM entries WHERE contractor_id = ? "
+                        "AND status != 'draft' GROUP BY status", (c["id"],)):
+            counts[row["status"]] = row["n"]
+        contractors.append({**c, "counts": counts})
+    disputes = db.q("""SELECT d.*, e.wage, e.advance, e.deduction, e.paid_today, e.day,
+                              e.transcript, e.status AS entry_status,
+                              w.name AS worker_name, c.name AS contractor_name
+                       FROM disputes d JOIN entries e ON e.id = d.entry_id
+                       JOIN workers w ON w.id = e.worker_id
+                       JOIN contractors c ON c.id = e.contractor_id
+                       ORDER BY d.id DESC""")
+    return {"contractors": contractors, "disputes": disputes}
+
+
+def escalate() -> int:
+    """Send disputes the contractor has ignored up to the builder."""
+    cutoff = db.iso(db.now() - timedelta(hours=setting("ESCALATION_HOURS", 48)))
+    n = 0
+    for d in db.q("SELECT * FROM disputes WHERE status = 'open' AND created_at <= ?", (cutoff,)):
+        move(get_entry(d["entry_id"]), "escalated", "dispute not fixed in time")
+        db.run("UPDATE disputes SET status = 'escalated' WHERE id = ?", (d["id"],))
+        db.log(d["entry_id"], "notify_builder", "dispute escalated (logged only, no message sent)")
+        n += 1
+    return n

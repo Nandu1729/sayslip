@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sayslip · Pitch deck · Team NS</title>
+<style>
+@page { size: 13.333in 7.5in; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 18px/1.4 system-ui, "Segoe UI", Roboto, Arial, sans-serif; color: #14213d; }
+section { width: 13.333in; height: 7.5in; padding: .5in .8in .6in; page-break-after: always; position: relative; background: #f6f4ef; overflow: hidden; }
+section.dark { background: #0b5d4b; color: #fff; }
+h1 { font-size: 58px; line-height: 1.08; margin: 0 0 18px; letter-spacing: -.02em; }
+h2 { font-size: 31px; line-height: 1.15; margin: 0 0 14px; letter-spacing: -.01em; }
+.k { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; color: #0b5d4b; margin-bottom: 10px; }
+.dark .k { color: #9fe3c9; }
+p { margin: 0 0 12px; max-width: 30em; } ul, ol { margin: 0; padding-left: 1.1em; } li { margin: 0 0 6px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; } .cols3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.box { background: #fff; border: 1px solid #e3e6ec; border-radius: 16px; padding: 14px 18px; font-size: 16.5px; }
+.box h3 { margin: 0 0 6px; font-size: 19px; }
+.big { font-size: 38px; font-weight: 800; color: #0b5d4b; line-height: 1; display: block; margin-bottom: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 15.5px; background: #fff; border-radius: 12px; overflow: hidden; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e3e6ec; vertical-align: top; } th { background: #e2f5ec; }
+.foot { position: absolute; left: .8in; right: .8in; bottom: .22in; font-size: 13px; color: #5b6577; display: flex; justify-content: space-between; }
+.dark .foot { color: #bfe8d8; } .src { font-size: 14px; color: #5b6577; margin-top: 14px; max-width: none; }
+q { font-style: italic; }
+</style></head><body>
+
+<section class="dark">
+  <div class="k">India Runs on Voice · Round 2 · Theme: Livelihoods and small business</div>
+  <h1>Sayslip<br>A wage receipt you can hear.</h1>
+  <p style="font-size:26px;max-width:26em">A contractor speaks the day's wages. Each worker hears her own line in her own language and says yes or no. A yes is sealed. A no goes back until it is right.</p>
+  <p style="margin-top:30px">Team NS: Nanda Kishore Arra and Lokasani Sai Sree</p>
+  <div class="foot"><span>Sayslip · Team NS</span><span>1</span></div>
+</section>
+
+<section>
+  <div class="k">1 · The problem</div>
+  <h2>A daily-wage worker is paid from a register she often cannot read.</h2>
+  <div class="cols">
+    <div>
+      <p>On a construction site, the labour contractor (the mestri or thekedar) keeps the wage record: a notebook, a phone note, or his memory. The worker has no copy.</p>
+      <ul>
+        <li>Wages are paid partly in cash, partly as advances, with deductions. The running balance lives in one person's head.</li>
+        <li>Many workers are migrants who speak a different language from the contractor and cannot read the register in any language.</li>
+        <li>When a dispute comes weeks later, it is her word against his. There is nothing to show the builder, a labour officer or a welfare board.</li>
+        <li>Honest contractors lose too: they cannot prove they paid.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>Today this is done by writing and typing</h3>
+      <p>Registers, attendance apps and payroll tools all assume someone who reads and types. They record what the contractor entered. None of them records that <b>the worker agreed</b>.</p>
+      <p>Our Round 2 brief asks for something people do today by typing or filling forms, made to work by voice. The wage register is exactly that.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>2</span></div>
+</section>
+
+<section>
+  <div class="k">2 · The solution</div>
+  <h2>Speak it. Hear it. Say yes. Sealed.</h2>
+  <div class="cols3">
+    <div class="box"><h3>1. The contractor speaks</h3><p><q>Lakshmi ki 600, advance 100. Ramesh ko saat sau.</q></p><p>Mixed Telugu, Hindi and English, the way people talk on site. Rows appear: worker, wage, advance, deduction, cash paid. No typing.</p></div>
+    <div class="box"><h3>2. The worker hears her line</h3><p>Her phone rings with a private link. It first asks if she can talk freely. Then it reads her wage aloud in her language and asks: is this correct?</p><p>She answers by voice: yes, no, or the amount she believes.</p></div>
+    <div class="box"><h3>3. Yes seals. No disputes.</h3><p>A clear yes seals the line with her words, the time and a tamper-evident hash. A no becomes a dispute, in her own words, that the contractor must fix and read to her again.</p><p>The builder sees it all per contractor.</p></div>
+  </div>
+  <p style="margin-top:22px;max-width:none"><b>One core flow, working end to end</b> in the prototype: capture by voice, read-aloud, spoken confirmation, sealing, dispute and fix, builder dashboard, seal verification.</p>
+  <div class="foot"><span>Sayslip · Team NS</span><span>3</span></div>
+</section>
+
+<section>
+  <div class="k">2 · The solution · Why it can be trusted</div>
+  <h2>The rules that make a spoken yes worth something</h2>
+  <table>
+    <tr><th style="width:38%">Rule</th><th>How the prototype enforces it</th></tr>
+    <tr><td>Only a clear yes seals</td><td>Silence, noise, mixed answers ("haan nahi") and errors never seal. Tested over 30 reply types with a zero-false-seal check.</td></tr>
+    <tr><td>Large amounts must be said back</td><td>Above Rs 1,000 the worker must say the amount herself. "Yes" alone is not accepted.</td></tr>
+    <tr><td>No invented numbers</td><td>The money path uses a rule-based parser, not a language model. Every amount in a row was actually spoken.</td></tr>
+    <tr><td>Doubt is flagged, never guessed</td><td>Unknown names, missing wages and unusual amounts are flagged and cannot be sent until a person checks them.</td></tr>
+    <tr><td>Sealed means sealed</td><td>Records are append-only and chained with SHA-256 hashes. The database refuses edits. The builder can re-verify every seal in one tap.</td></tr>
+    <tr><td>Privacy by default</td><td>Amounts are shown only after she says she can talk freely. ID numbers, OTPs and account numbers said aloud are removed before storage. No Aadhaar, PIN or bank detail is ever asked for.</td></tr>
+    <tr><td>Works without us</td><td>Runs with one command and no API keys. Voice uses the phone's own speech engine. 156 automated tests pass with no network.</td></tr>
+  </table>
+  <div class="foot"><span>Sayslip · Team NS</span><span>4</span></div>
+</section>
+
+<section>
+  <div class="k">3 · Who it is for</div>
+  <h2>Three users on every site. One of them pays.</h2>
+  <div class="cols3">
+    <div class="box"><h3>The worker</h3><p>Daily-wage construction workers: masons' helpers, bar benders, loaders. Often migrants, often not literate in the site's language. She needs no app, no account and no reading. A link, a tap to answer, and her voice.</p></div>
+    <div class="box"><h3>The contractor</h3><p>Labour contractors who run gangs of 5 to 50 workers. Today he keeps a notebook. Sayslip takes less time than writing, and gives him proof that he paid.</p></div>
+    <div class="box"><h3>The builder (the buyer)</h3><p>Builders and principal employers are answerable for wages paid through their contractors. They want fewer disputes, fewer stoppages and a record they can show. They pay per site.</p></div>
+  </div>
+  <div class="cols" style="margin-top:22px">
+    <div class="box"><span class="big">7.1 crore</span>people work in India's construction sector, by a widely cited estimate.</div>
+    <div class="box"><span class="big">5.06 crore</span>construction workers were registered with State Welfare Boards as of 1 November 2022. Over 30 crore unorganised workers are registered on e-Shram.</div>
+  </div>
+  <p class="src">Sources: Press Information Bureau, Ministry of Labour and Employment, 27 March 2023 (welfare board and e-Shram figures); The India Forum, "A Law Only on Paper: Welfare for Construction Workers" (sector employment); DD News, January 2025 (e-Shram total).</p>
+  <div class="foot"><span>Sayslip · Team NS</span><span>5</span></div>
+</section>
+
+<section>
+  <div class="k">3 · Who it is for · Addressable market</div>
+  <h2>Start with construction. The same loop fits every verbal wage.</h2>
+  <div class="cols">
+    <div>
+      <p><b>Beachhead:</b> residential and commercial building sites in Hyderabad, where sites mix Telugu-speaking local workers with Hindi-speaking migrants. This is the exact language mix the prototype handles.</p>
+      <p><b>Serviceable market:</b> organised builders with multiple sites and many contractors. They already carry compliance duties and already pay for site software.</p>
+      <p><b>Wider market:</b> the same "speak, hear, confirm, seal" loop applies wherever wages are agreed verbally: brick kilns, farm labour, loading and unloading, domestic work, small factories.</p>
+    </div>
+    <div class="box">
+      <h3>How we would size it (assumptions, to be tested)</h3>
+      <ul>
+        <li>Unit of sale: one site per month.</li>
+        <li>Price hypothesis: a flat monthly fee per site, small against a site's weekly wage bill. Free for workers and contractors, always.</li>
+        <li>Each site brings 3 to 10 contractors and 50 to 500 workers with no extra selling.</li>
+        <li>We have not validated pricing yet. The Round 3 goal is three pilot sites and a real willingness-to-pay number.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>6</span></div>
+</section>
+
+<section>
+  <div class="k">4 · What it depends on</div>
+  <h2>Third-party dependencies, their risks, and our fallbacks</h2>
+  <table>
+    <tr><th style="width:22%">Dependency</th><th style="width:26%">Used for</th><th style="width:26%">Cost or availability risk</th><th>What happens if it fails</th></tr>
+    <tr><td>Browser Web Speech API (default)</td><td>Speech-to-text and read-aloud on the phone itself. Free, no key.</td><td>Quality varies by device. Speech recognition is strongest in Chrome and on Android. Telugu voices are missing on some desktops.</td><td>Text is always on screen in large type. Every voice step has a tap fallback. The app detects a broken engine and never counts it as silence.</td></tr>
+    <tr><td>Sarvam AI (optional adapter)</td><td>Server-side speech-to-text (Saaras) and text-to-speech (Bulbul) tuned for Indian languages and code-mixed speech.</td><td>Paid per use. Prices or limits can change. One vendor. Needs network.</td><td>All speech sits behind one adapter file. With no key the app says "key not set" and uses the browser engine. Another provider can be swapped in without touching the product rules.</td></tr>
+    <tr><td>Language models</td><td>None in the money path today. Planned only to help with unclear replies and new languages.</td><td>Cost per call and the risk of invented amounts.</td><td>The parser is rule based, so amounts cannot be invented. Any model output would be cross-checked against the spoken numbers.</td></tr>
+  </table>
+  <div class="foot"><span>Sayslip · Team NS</span><span>7</span></div>
+</section>
+
+<section>
+  <div class="k">4 · What it depends on · continued</div>
+  <h2>Delivery, hosting and build tools</h2>
+  <table>
+    <tr><th style="width:22%">Dependency</th><th style="width:26%">Used for</th><th style="width:26%">Cost or availability risk</th><th>What happens if it fails</th></tr>
+    <tr><td>SMS or WhatsApp delivery (planned)</td><td>Sending the worker her link.</td><td>Per-message cost, template approval, sender registration rules.</td><td>The contractor can show a QR code or share the link directly. Phone calls (IVR) are the plan for feature phones.</td></tr>
+    <tr><td>Hosting and database</td><td>One small container and SQLite today. Postgres when deployed at scale.</td><td>Low. Standard, portable, open-source parts.</td><td>Runs anywhere Docker runs, including on a builder's own server.</td></tr>
+    <tr><td>Wispr Flow</td><td>Used by the team to build by voice. Not a runtime dependency.</td><td>None for users.</td><td>Not applicable.</td></tr>
+  </table>
+  <div class="foot"><span>Sayslip · Team NS</span><span>8</span></div>
+</section>
+
+<section>
+  <div class="k">4 · What it depends on · Honest limits</div>
+  <h2>What is real today, and what is not yet</h2>
+  <div class="cols">
+    <div class="box"><h3>Working in the prototype</h3>
+      <ul>
+        <li>Voice capture of wages in mixed Telugu, Hindi and English, with number words such as "saade saat sau" and "aidu vandalu".</li>
+        <li>Spoken read-back and spoken confirmation per worker, in her language.</li>
+        <li>Sealing with a hash chain, and one-tap verification.</li>
+        <li>Disputes in the worker's own words, fix and re-read, escalation to the builder after 48 hours.</li>
+        <li>Spoken balance: "mera kitna baaki hai?"</li>
+        <li>One command to run. No keys. 156 automated tests.</li>
+      </ul></div>
+    <div class="box"><h3>Not yet, and we say so</h3>
+      <ul>
+        <li>The Telugu and Hindi voice lines are drafts that a native speaker must review.</li>
+        <li>The Sarvam adapter is written to the published documentation but not yet run against the live service.</li>
+        <li>No login yet. Worker links are private random tokens that expire in 24 hours.</li>
+        <li>The reply audio itself is not stored, only its transcript. Storing audio with consent is the next step for stronger proof.</li>
+        <li>No field test with real workers yet. That is the first job in Round 3.</li>
+      </ul></div>
+  </div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>9</span></div>
+</section>
+
+<section>
+  <div class="k">5 · Launch plan</div>
+  <h2>Go to market: sell to the builder, win the contractor, serve the worker</h2>
+  <div class="cols3">
+    <div class="box"><h3>First 30 days: three sites</h3>
+      <ul><li>Three mid-size building sites in Hyderabad through personal and college networks.</li><li>Sit with one contractor per site at payout time. Measure: share of wage lines confirmed by voice, disputes raised, minutes per payout.</li><li>Native-speaker review of every voice line.</li></ul></div>
+    <div class="box"><h3>Months 2 to 6: one city</h3>
+      <ul><li>Sell to builders with several sites: one decision, many contractors.</li><li>Add phone-call (IVR) delivery so feature-phone users are included.</li><li>Work with labour NGOs and worker facilitation centres, who already help workers recover unpaid wages and need records.</li></ul></div>
+    <div class="box"><h3>Months 6 to 12: grow</h3>
+      <ul><li>Add Kannada, Tamil, Marathi, Odia and Bengali voice lines for migrant corridors.</li><li>Offer the sealed record as evidence for welfare board registration, which needs proof of days worked.</li><li>Extend to brick kilns and farm labour.</li></ul></div>
+  </div>
+  <p style="margin-top:20px;max-width:none"><b>Why it spreads:</b> every site brings its contractors, and contractors move between sites and builders. A worker who has heard her wage read aloud once asks for it at the next site.</p>
+  <div class="foot"><span>Sayslip · Team NS</span><span>10</span></div>
+</section>
+
+<section class="dark">
+  <div class="k">Summary</div>
+  <h1>Only a clear yes ever seals.</h1>
+  <div class="cols" style="margin-top:10px">
+    <ul style="font-size:23px">
+      <li><b>Problem:</b> wages agreed verbally, recorded by one side, unreadable to the other.</li>
+      <li><b>Solution:</b> the contractor speaks, the worker hears and confirms by voice, the record is sealed.</li>
+      <li><b>Users:</b> workers, contractors and builders on construction sites. Builders pay.</li>
+    </ul>
+    <ul style="font-size:23px">
+      <li><b>Depends on:</b> the phone's own speech engine by default, Sarvam AI as an option, both behind one adapter.</li>
+      <li><b>Launch:</b> three Hyderabad sites, then one city, then more languages and sectors.</li>
+      <li><b>Round 3:</b> the same idea, taken to real workers.</li>
+    </ul>
+  </div>
+  <p style="margin-top:26px">Team NS: Nanda Kishore Arra and Lokasani Sai Sree</p>
+  <div class="foot"><span>Sayslip · Team NS</span><span>11</span></div>
+</section>
+</body></html>

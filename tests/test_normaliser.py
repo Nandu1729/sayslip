@@ -1,0 +1,51 @@
+import pytest
+
+from app.normaliser import find_amounts, parse_amount
+
+CASES = [
+    # digits
+    ("600", 600), ("₹600", 600), ("600/-", 600), ("1,200", 1200), ("Rs. 750", 750),
+    ("६००", 600), ("౬౦౦", 600),
+    # English
+    ("six hundred", 600), ("seven hundred fifty", 750), ("seven hundred and fifty", 750),
+    ("one thousand two hundred", 1200), ("twenty five", 25), ("nine hundred", 900),
+    ("two thousand", 2000), ("eleven hundred", 1100),
+    # Hindi, romanised
+    ("saat sau", 700), ("paanch sau", 500), ("che sau pachaas", 650), ("ek hazaar", 1000),
+    ("do hazaar paanch sau", 2500), ("barah sau", 1200), ("aath sau", 800),
+    ("pachhattar", 75), ("ninyaanve", 99), ("6 sau", 600),
+    # Hindi fractions
+    ("saade saat sau", 750), ("sade paanch sau", 550), ("dedh sau", 150), ("dedh hazaar", 1500),
+    ("dhai sau", 250), ("dhai hazaar", 2500), ("sawa do sau", 225), ("paune teen sau", 275),
+    ("saade teen hazaar", 3500),
+    # Hindi, Devanagari
+    ("सात सौ", 700), ("साढ़े सात सौ", 750), ("डेढ़ हज़ार", 1500), ("ढाई सौ", 250), ("एक हजार", 1000),
+    # Telugu, romanised (drafts: a native speaker should confirm)
+    ("aidu vandalu", 500), ("aaru vandalu", 600), ("edu vandala yabhai", 750), ("nooru", 100),
+    ("veyyi", 1000), ("veyyi rendu vandalu", 1200), ("ainooru", 500), ("rendu velu", 2000),
+    # Telugu script
+    ("ఏడు వందలు", 700), ("ఆరు వందలు", 600), ("వెయ్యి", 1000), ("ఐనూరు", 500), ("ఎనిమిది వందల యాభై", 850),
+]
+
+
+@pytest.mark.parametrize("text,expected", CASES)
+def test_amount(text, expected):
+    assert parse_amount(text) == expected
+
+
+def test_enough_cases():
+    assert len(CASES) >= 40
+
+
+def test_two_amounts_stay_separate():
+    assert find_amounts("paanch sau saat sau") == [500, 700]
+    assert find_amounts("600 100") == [600, 100]
+    assert find_amounts("Lakshmi 600 advance 100") == [600, 100]
+
+
+def test_words_that_are_not_numbers():
+    assert parse_amount("haan sahi hai") is None
+    assert parse_amount("") is None
+    assert parse_amount("so she gets paid") is None
+    # A fraction word with no hundred or thousand is not a rupee amount.
+    assert parse_amount("saade") is None

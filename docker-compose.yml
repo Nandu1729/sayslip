@@ -1,0 +1,23 @@
+# Start with:  docker compose up
+# Then open:   http://localhost:8000
+# No .env file and no API keys are needed.
+services:
+  sayslip:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-browser}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SAYBACK_LIMIT: ${SAYBACK_LIMIT:-1000}
+      ESCALATION_HOURS: ${ESCALATION_HOURS:-48}
+      LINK_TTL_HOURS: ${LINK_TTL_HOURS:-24}
+    volumes:
+      - sayslip-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+volumes:
+  sayslip-data:

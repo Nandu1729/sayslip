@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sayslip · Contractor</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="/">Sayslip</a><span class="role">Contractor</span><span class="spacer"></span>
+  <label class="small" for="who" style="position:absolute;left:-999px">Contractor</label>
+  <select id="who"></select>
+</header>
+<main class="wrap">
+  <div class="card" style="text-align:center">
+    <h1 style="font-size:22px">Say today's wages</h1>
+    <p class="muted small" style="margin:6px 0 12px">Example: “Lakshmi ki 600, advance 100. Ramesh ko saat sau.”</p>
+    <div class="chips" style="justify-content:center" role="group" aria-label="Language you will speak">
+      <button class="chip" data-lang="te" aria-pressed="true">తెలుగు</button>
+      <button class="chip" data-lang="hi" aria-pressed="false">हिंदी</button>
+      <button class="chip" data-lang="en" aria-pressed="false">English</button>
+    </div>
+    <button id="mic" class="mic" aria-label="Start speaking"></button>
+    <div id="micHint" class="muted small">Tap, speak, tap again to finish</div>
+    <div id="heard" class="heard hidden" aria-live="polite" style="margin-top:12px;text-align:left"></div>
+    <details id="noMic" style="margin-top:12px;text-align:left">
+      <summary>No microphone? Use a sample sentence or type</summary>
+      <div class="chips" style="margin:8px 0">
+        <button class="chip sample">Lakshmi ki 600, advance 100. Ramesh ko saat sau.</button>
+        <button class="chip sample">లక్ష్మికి ఆరు వందలు, సరస్వతికి ఐదు వందల యాభై</button>
+        <button class="chip sample">Mary twelve hundred, paid 500. Imran ko साढ़े सात सौ</button>
+      </div>
+      <form id="typed" class="row">
+        <input class="grow" type="text" id="typedText" placeholder="Type a wage sentence" aria-label="Type a wage sentence">
+        <button class="small" type="submit">Add</button>
+      </form>
+    </details>
+  </div>
+
+  <div id="lists"></div>
+</main>
+
+<script type="module">
+import { api, listen, canListen, rupees, esc, badge, toast, MIC_SVG } from "/static/voice.js";
+
+const $ = (s) => document.querySelector(s);
+let lang = "te", session = null, contractor = 1, workers = [], lastJson = "";
+
+const st = await api("/api/status");
+workers = st.workers;
+$("#who").innerHTML = st.contractors.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+$("#who").onchange = (e) => { contractor = +e.target.value; lastJson = ""; refresh(); };
+$("#mic").innerHTML = MIC_SVG + "<span>Speak</span>";
+
+document.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => {
+  lang = b.dataset.lang;
+  document.querySelectorAll("[data-lang]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+}));
+
+if (!(await canListen())) {
+  $("#noMic").open = true;
+  $("#micHint").textContent = "This browser has no speech recognition. Use Chrome, or a sample below.";
+}
+
+async function capture(text) {
+  if (!text.trim()) return toast("Nothing was heard. Try again.");
+  $("#heard").classList.remove("hidden");
+  $("#heard").textContent = "“" + text + "”";
+  try {
+    const out = await api("/api/capture", { method: "POST", body: { text, contractor_id: contractor } });
+    if (!out.rows.length) toast("No worker name or amount was heard in that.");
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+
+$("#mic").onclick = async () => {
+  const mic = $("#mic");
+  if (session) {
+    const s = session; session = null;
+    mic.classList.remove("live"); mic.lastChild.textContent = "Speak";
+    const text = await s.stop();
+    if (text === "__denied__") { $("#noMic").open = true; return toast("Speech recognition is not available here. Use a sample or type."); }
+    return capture(text);
+  }
+  try {
+    $("#heard").classList.remove("hidden"); $("#heard").textContent = "Listening…";
+    session = await listen(lang, { continuous: true, onText: (t) => ($("#heard").textContent = t || "Listening…") });
+    mic.classList.add("live"); mic.lastChild.textContent = "Tap to finish";
+  } catch (e) { $("#noMic").open = true; toast("Microphone is not available here. Use a sample or type."); }
+};
+document.querySelectorAll(".sample").forEach((b) => (b.onclick = () => capture(b.textContent)));
+$("#typed").onsubmit = (e) => { e.preventDefault(); capture($("#typedText").value); $("#typedText").value = ""; };
+
+const money = (e) => [e.advance && `Advance ${rupees(e.advance)}`, e.deduction && `Deduction ${rupees(e.deduction)}`,
+  e.paid_today && `Paid today ${rupees(e.paid_today)}`].filter(Boolean).join(" · ");
+
+function editable(e) {
+  const pick = e.worker_id ? `<div class="name">${esc(e.worker_name)}</div>` :
+    `<select data-id="${e.id}" data-f="worker_id" aria-label="Pick the worker"><option value="">Who is this? Pick the worker</option>${workers.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select>`;
+  const field = (f, label) => `<div><label for="${f}${e.id}">${label}</label><input id="${f}${e.id}" type="number" inputmode="numeric" min="0" data-id="${e.id}" data-f="${f}" value="${e[f]}"></div>`;
+  return `<div class="card entry">${pick}
+    <div><label class="small muted" for="wage${e.id}" style="display:block;text-align:right">Wage ₹</label><input id="wage${e.id}" class="wage-input" type="number" inputmode="numeric" min="0" data-id="${e.id}" data-f="wage" value="${e.wage}"></div>
+    <div class="fields">${field("advance", "Advance ₹")}${field("deduction", "Deduction ₹")}${field("paid_today", "Paid today ₹")}</div>
+    ${e.flag ? `<div class="flag">⚠ ${esc(e.flag)} ${e.worker_id && e.wage ? `<button class="small ghost" data-ok="${e.id}" style="margin-left:6px">It is correct</button>` : ""}</div>` : ""}
+    ${e.dispute ? `<div class="note bad">! ${esc(e.worker_name)} said: “${esc(e.dispute.reply_transcript)}”${e.dispute.claimed_amount ? ` — she says ${rupees(e.dispute.claimed_amount)}` : ""}</div>` : ""}
+    <div class="actions">
+      ${e.dispute && e.dispute.claimed_amount ? `<button class="small" data-fix="${e.id}" data-amount="${e.dispute.claimed_amount}">Change to ${rupees(e.dispute.claimed_amount)} and read again</button>` : ""}
+      ${e.status !== "draft" ? `<button class="small ghost" data-resend="${e.id}">Read again to ${esc(e.worker_name)}</button>` : `<button class="small ghost" data-del="${e.id}">Remove</button>`}
+    </div></div>`;
+}
+
+const fixed = (e) => `<div class="card entry"><div><div class="name">${esc(e.worker_name)}</div><div class="muted small">${esc(money(e)) || "No advance or deduction"}</div></div>
+  <div class="rupee">${rupees(e.wage)}</div>
+  <div class="actions">${badge(e.status)}
+  ${e.status === "sent" ? `<a class="btn small" target="_blank" rel="noopener" href="/worker/${e.token}">Open ${esc(e.worker_name)}'s phone</a><button class="small ghost" data-copy="${e.token}">Copy link</button>` : ""}</div></div>`;
+
+async function refresh() {
+  const { entries } = await api(`/api/entries?contractor_id=${contractor}`);
+  const json = JSON.stringify(entries);
+  if (json === lastJson || document.activeElement?.matches("#lists input, #lists select")) return;
+  lastJson = json;
+  const by = (s) => entries.filter((e) => s.includes(e.status));
+  const drafts = by(["draft"]).reverse(), fix = by(["disputed", "escalated", "needs_follow_up"]), waiting = by(["sent"]), sealed = by(["confirmed"]);
+  const blocked = drafts.some((e) => e.flag || !e.worker_id || !e.wage);
+  $("#lists").innerHTML =
+    (fix.length ? `<h2 class="section-title">Needs fixing (${fix.length})</h2>${fix.map(editable).join("")}` : "") +
+    (drafts.length ? `<h2 class="section-title">Check and send (${drafts.length})</h2>${drafts.map(editable).join("")}
+      <button id="send" class="block" style="margin-top:12px" ${blocked ? "disabled" : ""}>Read aloud to ${drafts.length} worker${drafts.length > 1 ? "s" : ""}</button>
+      ${blocked ? '<p class="small muted">Fix the highlighted rows before sending.</p>' : ""}` : "") +
+    (waiting.length ? `<h2 class="section-title">Waiting for her answer (${waiting.length})</h2>${waiting.map(fixed).join("")}` : "") +
+    (sealed.length ? `<h2 class="section-title">Sealed (${sealed.length})</h2>${sealed.map(fixed).join("")}` : "");
+}
+
+const act = async (fn) => { try { await fn(); } catch (e) { toast(e.message); } lastJson = ""; await refresh(); };
+$("#lists").addEventListener("change", (ev) => {
+  const t = ev.target;
+  if (t.dataset.f && t.value !== "") { t.blur(); act(() => api(`/api/entries/${t.dataset.id}`, { method: "PATCH", body: { [t.dataset.f]: +t.value } })); }
+});
+$("#lists").addEventListener("click", (ev) => {
+  const t = ev.target.closest("button"); if (!t) return;
+  const d = t.dataset;
+  if (t.id === "send") act(async () => {
+    const { entries } = await api(`/api/entries?contractor_id=${contractor}`);
+    const out = await api("/api/entries/send", { method: "POST", body: { ids: entries.filter((e) => e.status === "draft").map((e) => e.id) } });
+    toast(`Sent to ${out.sent.length}. Each worker hears it on her own phone.`);
+  });
+  if (d.del) act(() => api(`/api/entries/${d.del}`, { method: "DELETE" }));
+  if (d.ok) act(async () => { const w = document.querySelector(`#wage${d.ok}`).value; await api(`/api/entries/${d.ok}`, { method: "PATCH", body: { wage: +w } }); });
+  if (d.fix) act(async () => { await api(`/api/entries/${d.fix}`, { method: "PATCH", body: { wage: +d.amount } }); await api("/api/entries/send", { method: "POST", body: { ids: [+d.fix] } }); toast("Fixed. She will hear the new amount."); });
+  if (d.resend) act(async () => { await api("/api/entries/send", { method: "POST", body: { ids: [+d.resend] } }); toast("Sent again."); });
+  if (d.copy) navigator.clipboard?.writeText(`${location.origin}/worker/${d.copy}`).then(() => toast("Link copied. Open it on the worker's phone."));
+});
+
+refresh();
+setInterval(() => refresh().catch(() => {}), 3000);
+</script>
+</body>
+</html>

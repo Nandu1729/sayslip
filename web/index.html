@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sayslip · A wage receipt you can hear</title>
+<meta name="description" content="A contractor speaks the day's wages. Each worker hears her line in her own language and says yes or no. A yes is sealed.">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top"><a class="logo" href="/">Sayslip</a><span class="role">A wage receipt you can hear</span></header>
+<main class="wrap wide">
+  <section class="hero">
+    <h1>She cannot read the register. She can hear it.</h1>
+    <p>A contractor speaks the day's wages. Each worker hears her own line in Telugu, Hindi or English and says yes or no. A yes is sealed. A no goes back to the contractor until it is right.</p>
+  </section>
+
+  <div class="roles">
+    <div class="card"><h2>1 · Contractor</h2><p class="muted">Says: “Lakshmi ki 600, advance 100. Ramesh ko saat sau.” Rows appear. No typing.</p><a class="btn" href="/contractor">Open contractor</a></div>
+    <div class="card"><h2>2 · Worker</h2><p class="muted">Her phone rings. She hears her wage and answers by voice. Links appear here after the contractor sends.</p><div id="links" class="chips"></div></div>
+    <div class="card"><h2>3 · Builder</h2><p class="muted">Sees sealed, disputed and pending wage days per contractor, and can check every seal.</p><a class="btn" href="/builder">Open builder</a></div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:20px">Try the whole loop in one minute</h2>
+    <ol class="steps">
+      <li>Open <a href="/contractor">Contractor</a>. Tap the microphone and say a wage sentence, or tap a sample.</li>
+      <li>Tap <b>Read aloud to workers</b>, then <b>Open Lakshmi's phone</b>.</li>
+      <li>Tap <b>Answer</b>. Say “avunu” (yes) twice: once to say you can talk, once to confirm. The line is sealed.</li>
+      <li>On Ramesh's phone say “nahi, saat sau pachaas”. Watch the dispute reach the contractor and the builder.</li>
+    </ol>
+    <p class="muted small">Voice works best in Chrome on a phone or laptop. Every step also has a tap fallback, so the loop can be tested without a microphone.</p>
+  </div>
+
+  <div class="card">
+    <div class="row"><div class="grow"><h2 style="font-size:19px">Status</h2><div id="status" class="muted small">Checking…</div></div>
+    <button id="reset" class="small ghost">Reset demo data</button></div>
+  </div>
+  <p class="muted small">Team NS · Built for India Runs on Voice (Scaler × Wispr Flow) · Theme: Livelihoods and small business</p>
+</main>
+<script type="module">
+import { api, esc, toast } from "/static/voice.js";
+const $ = (s) => document.querySelector(s);
+const s = await api("/api/status");
+const sp = s.speech;
+$("#status").innerHTML = (sp.provider === "sarvam" && !sp.key_set
+  ? "Speech: Sarvam selected but <b>key not set</b>, so the phone's own voice is used."
+  : sp.active === "sarvam" ? "Speech: Sarvam (server key set)." : "Speech: the phone's own voice engine. <b>No API key needed.</b>")
+  + ` Amounts above ₹${s.sayback_limit} must be said back by the worker before sealing.`;
+async function links() {
+  const all = (await Promise.all(s.contractors.map((c) => api(`/api/entries?contractor_id=${c.id}`)))).flatMap((r) => r.entries);
+  const sent = all.filter((e) => e.status === "sent");
+  $("#links").innerHTML = sent.length ? sent.map((e) => `<a class="btn small" href="/worker/${e.token}">${esc(e.worker_name)}'s phone</a>`).join("")
+    : '<span class="muted small">Nothing waiting yet.</span>';
+}
+$("#reset").onclick = async () => { if (!confirm("Delete all demo wage lines?")) return; await api("/api/demo/reset", { method: "POST" }); toast("Demo data cleared."); links(); };
+links(); setInterval(() => links().catch(() => {}), 4000);
+</script>
+</body>
+</html>

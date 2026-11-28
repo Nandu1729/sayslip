@@ -1,0 +1,181 @@
+import json
+from datetime import timedelta
+
+import pytest
+
+from app import db, service
+from app.service import RuleError
+
+
+def sent(sentence="Lakshmi ki 600, advance 100"):
+    e = service.capture(sentence, 1)[0]
+    return service.send([e["id"]])[0]
+
+
+def status(e):
+    return service.get_entry(e["id"])["status"]
+
+
+def test_happy_path_seals():
+    e = sent()
+    assert service.reply(e["token"], "avunu")["stage"] == "question"
+    out = service.reply(e["token"], "avunu")
+    assert out["done"] and out["status"] == "confirmed"
+    assert service.verify() == {"sealed": 1, "ok": True, "problems": []}
+
+
+def test_no_consent_never_seals():
+    e = sent()
+    for _ in range(3):
+        service.reply(e["token"], "nahi")
+    assert status(e) == "needs_follow_up"
+
+
+def test_silence_three_times_needs_follow_up():
+    e = sent()
+    service.reply(e["token"], "haan")
+    assert not service.reply(e["token"], "")["done"]
+    assert not service.reply(e["token"], "")["done"]
+    assert service.reply(e["token"], "")["done"]
+    assert status(e) == "needs_follow_up"
+
+
+def test_dispute_fix_and_read_again():
+    e = sent()
+    service.reply(e["token"], "haan")
+    service.reply(e["token"], "nahi saat sau")
+    assert status(e) == "disputed"
+    d = db.one("SELECT * FROM disputes WHERE entry_id = ?", (e["id"],))
+    assert d["claimed_amount"] == 700 and d["status"] == "open"
+
+    service.edit_entry(e["id"], {"wage": 700})
+    again = service.send([e["id"]])[0]
+    assert again["token"] != e["token"] and again["status"] == "sent"
+    service.reply(again["token"], "haan")
+    service.reply(again["token"], "haan")
+    assert status(e) == "confirmed"
+    assert db.one("SELECT status FROM disputes WHERE entry_id = ?", (e["id"],))["status"] == "resolved"
+
+
+def test_large_amount_needs_say_back():
+    e = sent("Mary 1200")
+    service.reply(e["token"], "yes")
+    assert service.reply(e["token"], "yes")["stage"] == "sayback"
+    assert not service.reply(e["token"], "yes")["done"]          # "yes" alone is not enough
+    assert status(e) == "sent"
+    assert service.reply(e["token"], "one thousand two hundred")["status"] == "confirmed"
+
+
+def test_say_back_with_wrong_amount_is_a_dispute():
+    e = sent("Mary 1200")
+    service.reply(e["token"], "yes")
+    service.reply(e["token"], "yes")
+    assert service.reply(e["token"], "one thousand")["status"] == "disputed"
+
+
+def test_state_machine_rejects_forbidden_moves():
+    e = sent()
+    for bad in ("draft", "escalated", "sent"):
+        with pytest.raises(RuleError):
+            service.move(service.get_entry(e["id"]), bad)
+    service.reply(e["token"], "haan")
+    service.reply(e["token"], "haan")
+    for anything in service.ALLOWED:
+        with pytest.raises(RuleError):
+            service.move(service.get_entry(e["id"]), anything)
+
+
+def test_sealed_entry_cannot_be_edited_or_resent():
+    e = sent()
+    service.reply(e["token"], "haan")
+    service.reply(e["token"], "haan")
+    with pytest.raises(RuleError):
+        service.edit_entry(e["id"], {"wage": 100})
+    with pytest.raises(RuleError):
+        service.send([e["id"]])
+    assert service.reply(e["token"], "nahi")["intent"] == "closed"
+    assert status(e) == "confirmed"
+
+
+def test_database_refuses_changes_to_a_seal():
+    e = sent()
+    service.reply(e["token"], "haan")
+    service.reply(e["token"], "haan")
+    with pytest.raises(Exception, match="append-only"):
+        db.run("UPDATE seals SET seal_hash = 'x'")
+    with pytest.raises(Exception, match="append-only"):
+        db.run("DELETE FROM seals")
+
+
+@pytest.mark.parametrize("field", ["wage", "advance", "deduction", "paid_today", "day", "worker_id", "reply"])
+def test_any_changed_field_breaks_the_hash(field):
+    e = sent()
+    service.reply(e["token"], "haan")
+    service.reply(e["token"], "haan")
+    s = db.one("SELECT * FROM seals")
+    record = json.loads(s["record"])
+    record[field] = "tampered" if field in ("day", "reply") else record[field] + 1
+    assert service.seal_hash(record) != s["seal_hash"]
+
+
+def test_editing_a_sealed_amount_is_detected():
+    e = sent()
+    service.reply(e["token"], "haan")
+    service.reply(e["token"], "haan")
+    db.run("UPDATE entries SET wage = 100 WHERE id = ?", (e["id"],))   # someone goes around the app
+    assert not service.verify()["ok"]
+
+
+def test_flagged_rows_cannot_be_sent():
+    e = service.capture("Suresh ko 500", 1)[0]
+    with pytest.raises(RuleError):
+        service.send([e["id"]])
+
+
+def test_link_expires(monkeypatch):
+    e = sent()
+    real = db.now()
+    monkeypatch.setattr(db, "now", lambda: real + timedelta(hours=25))
+    with pytest.raises(RuleError) as err:
+        service.reply(e["token"], "haan")
+    assert err.value.code == 410
+
+
+def test_escalation_after_48_hours(monkeypatch):
+    e = sent()
+    service.reply(e["token"], "haan")
+    service.reply(e["token"], "nahi")
+    assert service.escalate() == 0
+    real = db.now()
+    monkeypatch.setattr(db, "now", lambda: real + timedelta(hours=49))
+    assert service.escalate() == 1
+    assert status(e) == "escalated"
+    assert service.dashboard()["contractors"][0]["counts"]["escalated"] == 1
+
+
+def test_balance_counts_only_sealed_days():
+    a = sent("Lakshmi ki 600, advance 100, 200 diya")
+    assert service.balance(1) == 0
+    service.reply(a["token"], "haan")
+    out = service.reply(a["token"], "mera kitna baaki hai")
+    assert out["intent"] == "balance" and not out["done"]
+    service.reply(a["token"], "haan")
+    assert service.balance(1) == 300
+
+
+def test_id_numbers_are_never_stored():
+    e = sent()
+    service.reply(e["token"], "haan")
+    service.reply(e["token"], "mera aadhaar 1234 5678 9012 hai")
+    stored = " ".join(r["detail"] for r in db.q("SELECT detail FROM audit_log"))
+    assert "5678" not in stored and "[number removed]" in stored
+
+
+def test_dashboard_counts_match_database():
+    a, b = sent("Lakshmi 600"), sent("Ramesh 700")
+    for t in (a, b):
+        service.reply(t["token"], "haan")
+    service.reply(a["token"], "haan")
+    service.reply(b["token"], "nahi")
+    counts = service.dashboard()["contractors"][0]["counts"]
+    assert (counts["confirmed"], counts["disputed"], counts["sent"]) == (1, 1, 0)
