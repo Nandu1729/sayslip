@@ -49,3 +49,19 @@ def test_words_that_are_not_numbers():
     assert parse_amount("so she gets paid") is None
     # A fraction word with no hundred or thousand is not a rupee amount.
     assert parse_amount("saade") is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("sawa hazaar", [1250]),
+    ("saade sau", [150]),
+    ("1.5 hazaar", [1500]),
+    ("१.००१ hazaar", [1001]),
+    ("1.0001 hazaar", []),
+    ("0.0 hazaar", [0]),
+    ("do hazaar paanch hazaar", [2000, 5000]),
+    ("do hazaar twenty five thousand", [2000, 25000]),
+    ("do hazaar sawa hazaar", [2000, 1250]),
+    ("one hundred twenty thousand", [120000]),
+])
+def test_fractions_and_thousands(text, expected):
+    assert find_amounts(text) == expected

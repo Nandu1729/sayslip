@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from decimal import Decimal
 
 # --- units: words worth 1..99 -------------------------------------------------
 
@@ -114,10 +115,10 @@ def _clean(word: str) -> str:
     return unicodedata.normalize("NFC", word).lower().strip(".,;:!?/-–—₹'\"()")
 
 
-def _digits(word: str) -> int | None:
+def _digits(word: str) -> Decimal | None:
     w = word.replace(",", "")
     if re.fullmatch(r"\d+(\.\d+)?", w):
-        return int(float(w))  # int() also understands Devanagari and Telugu digits
+        return Decimal(w)  # also understands Devanagari and Telugu digits
     return None
 
 
@@ -143,9 +144,10 @@ def tokenize(text: str) -> list[Tok]:
 
 def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
     """Read the longest number starting at `start`. Returns (value, words used)."""
-    total = 0.0      # completed thousands
-    current = 0.0    # the part being built
-    frac = 0.0       # pending saade/sawa/paune
+    total = Decimal(0)    # completed thousands
+    current = Decimal(0)  # the part being built
+    frac = Decimal(0)     # pending saade/sawa/paune
+    thousands_end = None
     i = start
     seen = False
     last_kind = ""
@@ -155,7 +157,7 @@ def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
         w = words[i]
         d = _digits(w)
         nxt = words[i + 1] if i + 1 < len(words) else ""
-        if had_hundred and (d is not None or w in UNITS) and (nxt in HUNDRED or nxt in THOUSAND):
+        if had_hundred and (d is not None or w in UNITS) and nxt in HUNDRED:
             break  # "paanch sau | saat sau" are two amounts, not one
         if d is not None:
             if seen and last_kind in ("digit", "unit") and frac == 0:
@@ -174,7 +176,7 @@ def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
         elif w in FRACTION:
             if seen and last_kind not in ("thousand",):
                 break
-            frac = FRACTION[w]
+            frac = Decimal(FRACTION[w])
             kind = "frac"
         elif w in UNITS:
             if last_kind in ("unit", "digit") and frac == 0:
@@ -182,18 +184,29 @@ def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
                 prev_is_tens = current % 10 == 0 and current >= 20
                 if not (prev_is_tens and UNITS[w] < 10):
                     break
-            current += UNITS[w] + frac
+            current += Decimal(UNITS[w]) + frac
             frac = 0
             kind = "unit"
         elif w in HUNDRED:
             if had_hundred:
                 break
-            current = (current or 1) * 100
+            base = 1 if last_kind in ("", "frac", "thousand") else current
+            current = (base + frac) * 100
+            frac = 0
             had_hundred = True
             kind = "hundred"
         elif w in THOUSAND:
-            total += (current or 1) * 1000
+            if thousands_end is not None:
+                # Start a new number after the first thousand, including its full prefix.
+                i = thousands_end
+                current = 0
+                last_kind = "thousand"
+                break
+            base = 1 if last_kind in ("", "frac") else current
+            total = (base + frac) * 1000
             current = 0
+            frac = 0
+            thousands_end = i + 1
             had_hundred = False
             kind = "thousand"
         elif w == "and" and seen and i + 1 < len(words) and (
@@ -210,8 +223,8 @@ def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
         return None, 0
     value = total + current
     if value != int(value):
-        # A bare "dedh" or "saade saat" with no multiplier is not a rupee amount.
-        return None, 0
+        # Skip non-whole amounts as a unit so the multiplier cannot become a wage by itself.
+        return None, i - start
     return int(value), i - start
 
 

@@ -40,6 +40,15 @@ def _sent_entry(sentence="Lakshmi ki 600"):
     return service.send([e["id"]])[0]
 
 
+def test_matching_amount_in_confused_reply_does_not_seal():
+    entry = _sent_entry("Ramesh ko 500")
+    service.reply(entry["token"], "haan")
+    reply = service.reply(entry["token"], "kya paanch sau")
+    assert reply["intent"] == "unclear"
+    assert reply["status"] == "sent"
+    assert service.verify()["sealed"] == 0
+
+
 @pytest.mark.parametrize("text,expected", REPLIES)
 def test_zero_false_seals(text, expected):
     """The headline rule: only a clear yes may seal a wage line."""

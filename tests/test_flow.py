@@ -132,6 +132,32 @@ def test_flagged_rows_cannot_be_sent():
         service.send([e["id"]])
 
 
+@pytest.mark.parametrize("worker_id", [1, 9999])
+def test_edit_rejects_invalid_worker_before_updating_entry(worker_id):
+    e = sent()
+    service.reply(e["token"], "haan")
+    service.reply(e["token"], "haan")
+    draft = service.capture("Suresh ko 500", 1)[0]
+
+    with pytest.raises(RuleError):
+        service.edit_entry(draft["id"], {"wage": 700, "worker_id": worker_id})
+
+    assert service.get_entry(draft["id"]) == draft
+    with pytest.raises(RuleError):
+        service.send([draft["id"]])
+
+
+def test_send_rejects_two_drafts_for_same_worker_before_sending_either():
+    first = service.capture("Lakshmi 600", 1)[0]
+    second = service.capture("Suresh 500", 1)[0]
+    service.edit_entry(second["id"], {"worker_id": first["worker_id"]})
+
+    with pytest.raises(RuleError):
+        service.send([first["id"], second["id"]])
+
+    assert status(first) == status(second) == "draft"
+
+
 def test_link_expires(monkeypatch):
     e = sent()
     real = db.now()
@@ -169,6 +195,26 @@ def test_id_numbers_are_never_stored():
     service.reply(e["token"], "mera aadhaar 1234 5678 9012 hai")
     stored = " ".join(r["detail"] for r in db.q("SELECT detail FROM audit_log"))
     assert "5678" not in stored and "[number removed]" in stored
+
+
+@pytest.mark.parametrize("transcript,expected", [
+    ("otp is 4321", "otp is [number removed]"),
+    ("PIN: १२३४५", "PIN: [number removed]"),
+    ("acct 98765 43210", "acct [number removed]"),
+    ("account no. 9876-5432", "account no. [number removed]"),
+    ("ref 98765-43210", "ref [number removed]"),
+    ("5000 2000", "5000 2000"),
+])
+def test_redact(transcript, expected):
+    assert service.redact(transcript) == expected
+
+
+def test_short_codes_and_account_groups_are_removed_before_logging():
+    e = sent()
+    result = service.reply(e["token"], "otp is 4321 and acct 98765 43210")
+    assert result["heard"] == "otp is [number removed] and acct [number removed]"
+    log = db.one("SELECT detail FROM audit_log WHERE event LIKE 'reply:%'")
+    assert log["detail"] == result["heard"]
 
 
 def test_dashboard_counts_match_database():

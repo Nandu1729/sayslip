@@ -49,7 +49,7 @@ def classify(reply: str, expected_amount: int | None = None) -> Intent:
     said_yes = bool(words & YES)
     said_no = bool(words & NO)
 
-    if words & CONFUSED and not amounts:
+    if words & CONFUSED and all(a == expected_amount for a in amounts):
         return Intent("unclear")
 
     if said_yes and said_no:

@@ -28,6 +28,12 @@ MAX_UNCLEAR = 3        # ask, repeat twice, then stop
 MAX_CANNOT_TALK = 3
 MONEY_FIELDS = ("wage", "advance", "deduction", "paid_today")
 
+_SHORT_CODE = re.compile(r"(\b(?:otp|pin|code)\b(?:\s+is\b)?[\s:=#-]+)\d{4,6}\b", re.I)
+_ACCOUNT_GROUPS = re.compile(
+    r"(\b(?:acct|account)\b(?:\s+(?:number|no\.?))?(?:\s+is\b)?[\s:=#-]+)"
+    r"\d+(?:[ \t-]+\d+)+\b", re.I)
+_LONG_NUMBER = re.compile(r"\b(?=(?:\d[\s-]*){10})\d+(?:[\s-]+\d+)+\b|\b\d{6,}\b")
+
 
 class RuleError(Exception):
     """A request that breaks a product rule. Becomes an HTTP 4xx."""
@@ -45,7 +51,9 @@ def setting(name: str, default: int) -> int:
 
 def redact(text: str) -> str:
     """Never keep ID numbers, OTPs or account numbers that someone says aloud."""
-    return re.sub(r"\b\d{4}[\s-]\d{4}[\s-]\d{4}\b|\b\d{6,}\b", "[number removed]", text or "")
+    text = _ACCOUNT_GROUPS.sub(r"\1[number removed]", text or "")
+    text = _LONG_NUMBER.sub("[number removed]", text)
+    return _SHORT_CODE.sub(r"\1[number removed]", text)
 
 
 # --- entries -----------------------------------------------------------------
@@ -94,20 +102,31 @@ def capture(transcript: str, contractor_id: int, day: str | None = None) -> list
     return out
 
 
+def _validate_worker(e: dict, worker_id: int | None) -> None:
+    worker = db.one("SELECT name FROM workers WHERE id = ?", (worker_id,))
+    if worker is None:
+        raise RuleError("Pick an existing worker", 422)
+    if db.one("SELECT id FROM entries WHERE worker_id=? AND day=? AND contractor_id=? "
+              "AND status!='draft' AND id!=?", (worker_id, e["day"], e["contractor_id"], e["id"])):
+        raise RuleError(f"{worker['name']} already has a wage line for this day")
+
+
 def edit_entry(entry_id: int, changes: dict) -> dict:
-    e = get_entry(entry_id)
-    if e["status"] not in ("draft", "disputed", "escalated", "needs_follow_up"):
-        raise RuleError(f"A {e['status']} entry cannot be edited")
-    fields = {k: v for k, v in changes.items()
-              if k in MONEY_FIELDS + ("worker_id",) and v is not None}
-    for k, v in fields.items():
-        if int(v) < 0:
+    with db.transaction():
+        e = get_entry(entry_id)
+        if e["status"] not in ("draft", "disputed", "escalated", "needs_follow_up"):
+            raise RuleError(f"A {e['status']} entry cannot be edited")
+        fields = {k: int(v) for k, v in changes.items()
+                  if k in MONEY_FIELDS + ("worker_id",) and v is not None}
+        if not fields:
+            return e
+        if any(v < 0 for v in fields.values()):
             raise RuleError("Amounts cannot be negative", 422)
-        db.run(f"UPDATE entries SET {k} = ? WHERE id = ?", (int(v), entry_id))
-    if fields:
-        db.run("UPDATE entries SET flag = '' WHERE id = ?", (entry_id,))  # a person checked it
+        _validate_worker(e, fields.get("worker_id", e["worker_id"]))
+        assignments = ", ".join(f"{k} = ?" for k in fields)
+        db.run(f"UPDATE entries SET {assignments}, flag = '' WHERE id = ?", (*fields.values(), entry_id))
         db.log(entry_id, "edited", json.dumps(fields))
-    return get_entry(entry_id)
+        return get_entry(entry_id)
 
 
 def delete_draft(entry_id: int) -> None:
@@ -118,21 +137,27 @@ def delete_draft(entry_id: int) -> None:
 
 def send(entry_ids: list[int]) -> list[dict]:
     """Move drafts (or fixed disputes) to sent and issue one private link each."""
-    entries = [get_entry(i) for i in entry_ids]
-    for e in entries:
-        if not e["worker_id"] or e["flag"] or not e["wage"]:
-            raise RuleError(f"Fix the flagged row for {e['worker_name'] or 'unknown worker'} first", 422)
-        if "sent" not in ALLOWED.get(e["status"], set()):
-            raise RuleError(f"A {e['status']} entry cannot be sent")
-    ttl = timedelta(hours=setting("LINK_TTL_HOURS", 24))
-    for e in entries:
-        move(e, "sent")
-        db.run("UPDATE entries SET token=?, token_expires=?, stage='consent', unclear_count=0, "
-               "cannot_talk_count=0, sent_at=? WHERE id=?",
-               (secrets.token_urlsafe(12), db.iso(db.now() + ttl), db.iso(), e["id"]))
-        db.run("UPDATE disputes SET status='resolved', resolved_at=? "
-               "WHERE entry_id=? AND status IN ('open','escalated')", (db.iso(), e["id"]))
-    return [get_entry(e["id"]) for e in entries]
+    with db.transaction():
+        entries = [get_entry(i) for i in entry_ids]
+        batch = {}
+        for e in entries:
+            if not e["worker_id"] or e["flag"] or not e["wage"]:
+                raise RuleError(f"Fix the flagged row for {e['worker_name'] or 'unknown worker'} first", 422)
+            if "sent" not in ALLOWED.get(e["status"], set()):
+                raise RuleError(f"A {e['status']} entry cannot be sent")
+            _validate_worker(e, e["worker_id"])
+            key = (e["worker_id"], e["day"], e["contractor_id"])
+            if batch.setdefault(key, e["id"]) != e["id"]:
+                raise RuleError(f"{e['worker_name']} has more than one wage line in this batch")
+        ttl = timedelta(hours=setting("LINK_TTL_HOURS", 24))
+        for e in entries:
+            move(e, "sent")
+            db.run("UPDATE entries SET token=?, token_expires=?, stage='consent', unclear_count=0, "
+                   "cannot_talk_count=0, sent_at=? WHERE id=?",
+                   (secrets.token_urlsafe(12), db.iso(db.now() + ttl), db.iso(), e["id"]))
+            db.run("UPDATE disputes SET status='resolved', resolved_at=? "
+                   "WHERE entry_id=? AND status IN ('open','escalated')", (db.iso(), e["id"]))
+        return [get_entry(e["id"]) for e in entries]
 
 
 # --- what the worker hears ---------------------------------------------------

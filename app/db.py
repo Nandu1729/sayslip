@@ -6,6 +6,8 @@ import os
 import sqlite3
 import threading
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -103,6 +105,15 @@ def one(sql: str, args: tuple = ()) -> dict | None:
 def run(sql: str, args: tuple = ()) -> int:
     with _lock:
         return conn().execute(sql, args).lastrowid or 0
+
+
+@contextmanager
+def transaction() -> Iterator[None]:
+    with _lock:
+        connection = conn()
+        connection.execute("BEGIN IMMEDIATE")
+        with connection:
+            yield
 
 
 def log(entry_id: int | None, event: str, detail: str = "") -> None:

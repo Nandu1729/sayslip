@@ -12,6 +12,7 @@ import os
 import statistics
 import sys
 import time
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -39,7 +40,9 @@ def main() -> int:
     rows_total = rows_ok = sentences_ok = 0
     for case in cases:
         got = [[r["worker_name"], *(r[f] for f in FIELDS)] for r in extract_rows(case["text"], workers)]
-        good = sum(1 for row in case["rows"] if row in got)
+        expected_rows = Counter(map(tuple, case["rows"]))
+        extracted_rows = Counter(map(tuple, got))
+        good = (expected_rows & extracted_rows).total()
         rows_total += len(case["rows"])
         rows_ok += good
         if got == case["rows"]:
