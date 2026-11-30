@@ -112,8 +112,8 @@ def test_key_automatically_enables_mixed_speech(client, monkeypatch):
 def test_mixed_microphone_audio_uses_local_recognizer_without_key(client, monkeypatch):
     monkeypatch.setattr(local_speech, "can_transcribe", lambda: True)
 
-    async def recognise(audio, lang):
-        assert audio == b"synthetic webm" and lang == "auto"
+    async def recognise(audio, lang, *, preview):
+        assert audio == b"synthetic webm" and lang == "auto" and not preview
         return "నవీన్ కు six hundred, advance एक सौ"
 
     monkeypatch.setattr(local_speech, "transcribe", recognise)
@@ -124,6 +124,21 @@ def test_mixed_microphone_audio_uses_local_recognizer_without_key(client, monkey
     assert (draft["worker_name"], draft["wage"], draft["advance"]) == ("నవీన్", 600, 100)
 
 
+def test_microphone_preview_is_redacted_and_creates_no_drafts(client, monkeypatch):
+    monkeypatch.setattr(local_speech, "can_transcribe", lambda: True)
+
+    async def recognise(audio, lang, *, preview):
+        assert audio == b"partial webm" and lang == "auto" and preview
+        return "Ramesh కూలీ सौ rupees. OTP is 4321."
+
+    monkeypatch.setattr(local_speech, "transcribe", recognise)
+    result = client.post("/api/stt?preview=true", files={"audio": ("audio.webm", b"partial webm")},
+                         data={"lang": "auto"})
+    assert result.status_code == 200
+    assert result.json() == {"transcript": "Ramesh కూలీ सौ rupees. OTP is [number removed]."}
+    assert client.get("/api/entries").json()["entries"] == []
+
+
 def test_local_recognizer_preserves_phrases_between_language_switches():
     voice = array("h", [1800]) * 32000
     pause = array("h", [0]) * 4000
@@ -131,6 +146,24 @@ def test_local_recognizer_preserves_phrases_between_language_switches():
     start, first, second, end = local_speech._phrase_boundaries(recording)
     assert start == 0 and 32000 <= first <= 36000
     assert 68000 <= second <= 72000 and end == len(recording)
+
+
+def test_local_recognizer_retries_wage_phrase_only_when_amount_is_missing(monkeypatch, tmp_path):
+    phrases = ["रमेश कोली सब rupees.", "Lakshmi 600 rupees.", "Mary wages", "hello"]
+    takes = [tmp_path / f"phrase-{i}.wav" for i in range(len(phrases))]
+    commands = []
+
+    def decode(decoder, lang, longest, slower):
+        assert decoder == "whisper" and lang == "auto"
+        assert [take.name for take in slower] == ["phrase-0-slow.wav", "phrase-2-slow.wav"]
+        return ["रमेश कोली सौ rupees.", "Mary wages today"]
+
+    monkeypatch.setattr(local_speech, "_run", lambda command, timeout: commands.append(command))
+    monkeypatch.setattr(local_speech, "_decode_phrases", decode)
+    local_speech._retry_missing_amounts("whisper", 32000, takes, phrases)
+
+    assert len(commands) == 2
+    assert phrases == ["रमेश कोली सौ rupees.", "Lakshmi 600 rupees.", "Mary wages", "hello"]
 
 
 def test_hindi_tts_renders_the_full_prompt_as_one_audio_file(client, monkeypatch):

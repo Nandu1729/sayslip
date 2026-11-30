@@ -13,6 +13,9 @@ from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
 
+from .extraction import needs_amount_transcription
+from .normaliser import find_amounts
+
 
 class SpeechUnavailable(Exception):
     """The app could not produce or transcribe audio."""
@@ -88,7 +91,44 @@ def _phrase_boundaries(samples: array) -> list[int]:
     return [*cuts, len(samples)]
 
 
-def _transcript(audio: bytes, lang: str) -> str:
+def _decode_phrases(decoder: str, lang: str, longest: int, takes: list[Path]) -> list[str]:
+    # The encoder normally processes a padded 30 seconds for each phrase.
+    # Size it to the longest phrase with room for context around the speech.
+    context = min(1500, max(512, ceil(longest / (_SAMPLE_RATE / 50)) + 64))
+    command = [decoder, "-m", str(model_path()), "-l", lang, "-nt", "-nf", "-bs", "1", "-bo", "1",
+               "-ac", str(context), "-t", str(min(6, os.cpu_count() or 1)), "-otxt"]
+    for take in takes:
+        command.extend(("-f", str(take), "-of", str(take.with_suffix(""))))
+    _run(command, 90)
+    return [result.read_text(encoding="utf-8", errors="replace").strip() if result.is_file() else ""
+            for result in (take.with_suffix(".txt") for take in takes)]
+
+
+def _retry_missing_amounts(
+    decoder: str, longest: int, takes: list[Path], phrases: list[str]
+) -> None:
+    pending = [i for i, phrase in enumerate(phrases) if needs_amount_transcription(phrase)]
+    if not pending:
+        return
+    slower = []
+    tempo = 0.92
+    padding = 0.3
+    try:
+        for i in pending:
+            take = takes[i]
+            retry = take.with_name(f"{take.stem}-slow.wav")
+            _run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(take),
+                  "-af", f"atempo={tempo},apad=pad_dur={padding}", str(retry)], 10)
+            slower.append(retry)
+        alternatives = _decode_phrases(decoder, "auto", ceil(longest / tempo + _SAMPLE_RATE * padding), slower)
+    except SpeechUnavailable:
+        return
+    for i, alternative in zip(pending, alternatives):
+        if any(amount >= 10 for amount in find_amounts(alternative)):
+            phrases[i] = alternative
+
+
+def _transcript(audio: bytes, lang: str, *, preview: bool = False) -> str:
     with _RECOGNIZER, tempfile.TemporaryDirectory(prefix="sayslip-stt-") as directory:
         sample = Path(directory, "recording.wav")
         _run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0",
@@ -102,27 +142,22 @@ def _transcript(audio: bytes, lang: str) -> str:
         decoder = recognizer()
         if not decoder:
             raise SpeechUnavailable()
-        # The encoder normally processes a padded 30 seconds for each phrase.
-        # Size it to the longest phrase with room for context around the speech.
         longest = max(end - start for start, end in zip(cuts, cuts[1:]))
-        context = min(1500, max(512, ceil(longest / (_SAMPLE_RATE / 50)) + 64))
-        command = [decoder, "-m", str(model_path()), "-l", lang, "-nt", "-nf", "-bs", "1", "-bo", "1",
-                   "-ac", str(context), "-t", str(min(6, os.cpu_count() or 1)), "-otxt"]
-        outputs = []
+        takes = []
         for index, (start, end) in enumerate(zip(cuts, cuts[1:])):
-            take = Path(directory, f"phrase-{index}")
-            with wave.open(str(take.with_suffix(".wav")), "wb") as pcm:
+            take = Path(directory, f"phrase-{index}.wav")
+            with wave.open(str(take), "wb") as pcm:
                 pcm.setparams((1, 2, _SAMPLE_RATE, 0, "NONE", "not compressed"))
                 pcm.writeframes(samples[start:end].tobytes())
-            command.extend(("-f", str(take.with_suffix(".wav")), "-of", str(take)))
-            outputs.append(take.with_suffix(".txt"))
-        _run(command, 90)
-        phrases = (result.read_text(encoding="utf-8", errors="replace").strip() for result in outputs if result.is_file())
+            takes.append(take)
+        phrases = _decode_phrases(decoder, lang, longest, takes)
+        if lang == "auto" and not preview:
+            _retry_missing_amounts(decoder, longest, takes, phrases)
         return " ".join(phrase if phrase.endswith((".", "।", "!", "?")) else phrase + "."
                         for phrase in phrases if phrase)
 
 
-async def transcribe(audio: bytes, lang: str) -> str:
+async def transcribe(audio: bytes, lang: str, *, preview: bool = False) -> str:
     if not can_transcribe():
         raise SpeechUnavailable()
-    return await run_in_threadpool(_transcript, audio, lang)
+    return await run_in_threadpool(_transcript, audio, lang, preview=preview)

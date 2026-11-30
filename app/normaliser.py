@@ -117,12 +117,19 @@ HUNDRED = {"sau": 100, "hundred": 100, "hundreds": 100,
            "vanda": 100, "vandalu": 100, "vandala": 100, "nooru": 100, "nuru": 100,
            "सौ": 100, "हंड्रेड": 100, "हन्ड्रेड": 100, "हण्ड्रेड": 100,
            "వంద": 100, "వందలు": 100, "వందల": 100, "నూరు": 100, "హండ్రెడ్": 100}
+CURRENCY_WORDS = {"rupees", "rupee", "rupeee", "rupaye", "rupay", "rupaya", "rupiya", "rupayalu", "rupayala", "rs",
+                  "रुपये", "रूपये", "रुपए", "रुपया", "रुपय", "रूपयालू", "రూపాయలు", "రూపాయల", "రూపాయి"}
 _TELUGU_HUNDRED_IN_HINDI = {"वन्द", "वंद", "वन्दल", "वंदल"}
 _TELUGU_RUPEES_IN_HINDI = {"रूपयालू", "रूपयालु", "रुपयालू", "रुपयालु", "उपयालू", "रूपये", "रुपये"}
 # Code-mixed dictation can write Telugu units and "vandalu" in another script.
 # These ambiguous spellings are only numbers when the unit and scale occur together.
-_TELUGU_UNITS_IN_HINDI = {"आरु": "ఆరు", "आरू": "ఆరు", "एडु": "ఏడు", "एडू": "ఏడు"}
-_TELUGU_TRANSCRIBED_HUNDREDS = _TELUGU_HUNDRED_IN_HINDI | {"बंदलू", "बंदलु", "బందలు"}
+_TELUGU_UNITS_IN_HINDI = {
+    "ऒग": "ఒక", "रेंडू": "రెండు", "आरु": "ఆరు", "आरू": "ఆరు",
+    "एडु": "ఏడు", "एडू": "ఏడు", "एड़ु": "ఏడు",
+}
+_TELUGU_TRANSCRIBED_HUNDREDS = _TELUGU_HUNDRED_IN_HINDI | {
+    "वंदा", "वंदलू", "बंदलू", "बंदलु", "बंदलों", "బందలు",
+}
 THOUSAND = {"hazaar": 1000, "hazar": 1000, "hajar": 1000, "hajaar": 1000, "thousand": 1000,
             "veyyi": 1000, "veyi": 1000, "velu": 1000, "vela": 1000,
             "हज़ार": 1000, "हजार": 1000, "थाउज़ंड": 1000, "थाउजंड": 1000,
@@ -154,7 +161,7 @@ for word, value in tuple(FUSED.items()):
     if word.endswith("దలు"):
         FUSED[word[:-1]] = value  # ఐదొందల యాభై
 
-_WORD_RE = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|[\wऀ-ॿఀ-౿‌‍]+", re.UNICODE)
+_WORD_RE = re.compile(r"\d+(?:(?:,\d{3})+|(?:,\d{2})+,\d{3})?(?:\.\d+)?|[\wऀ-ॿఀ-౿‌‍]+", re.UNICODE)
 
 
 @dataclass
@@ -192,10 +199,14 @@ def tokenize(text: str) -> list[Tok]:
             words.extend(parts)
             positions.extend([match.span()] * len(parts))
     for i, following in enumerate(words[1:]):
-        if following in _TELUGU_TRANSCRIBED_HUNDREDS:
+        if words[i] in {"savv", "సౌ"} and following in CURRENCY_WORDS:
+            words[i] = "sau"
+        elif following in _TELUGU_TRANSCRIBED_HUNDREDS:
             unit = _TELUGU_UNITS_IN_HINDI.get(words[i].removeprefix("कु"), words[i])
             if unit in _TELUGU_NATIVE[1:10] or unit in ("ఒక", "అయిదు"):
                 words[i:i + 2] = [unit, "వందలు"]
+                if i + 2 < len(words) and words[i + 2] == "याभी":
+                    words[i + 2] = "యాభై"
     out: list[Tok] = []
     i = 0
     while i < len(words):
@@ -286,6 +297,9 @@ def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
         last_kind = kind
         i += 1
 
+    if last_kind == "frac" and thousands_end is not None:
+        i = thousands_end
+        last_kind = "thousand"
     if not seen or last_kind == "frac":
         return None, 0
     value = total + current

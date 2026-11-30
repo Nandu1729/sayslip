@@ -213,13 +213,16 @@ def reset():
 
 
 @app.post("/api/stt")
-async def stt(audio: UploadFile = File(...), lang: Literal["en", "hi", "te", "auto"] = Form("en")):
+async def stt(audio: UploadFile = File(...), lang: Literal["en", "hi", "te", "auto"] = Form("en"),
+              preview: bool = False):
     limit = 12 * 1024 * 1024
     recording = await audio.read(limit + 1)
     if len(recording) > limit:
         raise RuleError("Recording is too large", 413)
-    text = await speech.transcribe(recording, audio.filename or "audio.webm", lang) if recording else ""
-    return {"transcript": text}
+    if not recording:
+        return {"transcript": ""}
+    text = await speech.transcribe(recording, audio.filename or "audio.webm", lang, preview=preview)
+    return {"transcript": service.redact(text) if preview else text}
 
 
 @app.post("/api/tts")

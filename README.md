@@ -1,15 +1,15 @@
 # Sayslip
 
-**A wage receipt you can hear.** Built by Team NS for *India Runs on Voice* (Scaler × Wispr Flow), Round 2. Theme: Livelihoods and small business.
+**A wage receipt you can hear.** Built by Team NS for Round 2 of *India Runs on Voice* (Scaler × Wispr Flow), in the livelihoods and small business track. [Hackathon](https://hackos.scaler.com/wispr/)
 
-A daily-wage construction worker is paid from a register she often cannot read. Advances and deductions are settled from memory, and a dispute weeks later is her word against the contractor's.
+A contractor keeps the construction site's wage register. When workers lack a copy they can understand, a later dispute over an advance or deduction is hard to resolve.
 
-With Sayslip:
+[Pitch deck (PDF)](docs/pitch-deck.pdf) · [Demo script](docs/demo-script.md) · [Evaluation results](docs/eval.md)
 
-1. **The contractor speaks** the day's wages in mixed Telugu, Hindi and English: *"Lakshmi ki 600, advance 100. Ramesh ko saat sau."* Rows appear. No typing.
-2. **Each worker hears her own line** on her phone, in her language, and answers by voice: yes, no, or the amount she believes is right.
-3. **A clear yes seals the line.** A no becomes a dispute that goes back to the contractor, is fixed, and is read to her again.
-4. **The builder sees** sealed, disputed and pending wage days per contractor, and can re-check every seal.
+1. **The contractor dictates wages** in Hindi, Telugu, English, or a mix. A live transcript updates during recording. After stopping, the contractor reviews each name and amount and sends one wage call or the whole batch.
+2. **The worker opens a private link**, chooses a language for the browser-based call, and hears the wage after saying she can talk freely.
+3. **A clear yes confirms the wage.** Amounts above ₹1,000 require the worker to repeat the amount. A no opens a dispute for the contractor to correct and resend.
+4. **The builder sees** sealed, disputed and pending wage lines by contractor and can verify the seals.
 
 ## Run it
 
@@ -17,41 +17,41 @@ With Sayslip:
 docker compose up
 ```
 
-Open **http://localhost:8000** (not `0.0.0.0:8000`: browsers block the microphone there). No `.env` file and no API keys are needed.
+Open [localhost:8000](http://localhost:8000) and allow microphone access. Docker Compose runs with the default configuration and needs no API key.
 
-Allow the microphone in Chrome (desktop or Android). Docker Compose bundles the multilingual contractor recognizer and a Hindi voice. The first Docker build downloads the approximately 547 MiB recognition model. The wage flow also works with sample and typed input.
+Use Chrome on desktop or Android for the voice demo. The first Docker build downloads the approximately 547 MiB recognition model and supplies a Hindi voice. Sample and typed input can also create draft wages.
 
 ### Try the loop in one minute
 
-1. Open **Contractor**. Tap the microphone and say a wage sentence, or tap a sample.
-2. Review the draft names and amounts. Choose a demo worker if the name was unclear, tap **Confirm name and wage**, then **Send wage calls** and **Open Lakshmi's phone**.
+1. Open **Contractor** and choose the page language at the top right. Tap the microphone and say “లక్ష్మికి six hundred, advance एक सौ. रमेश को सात सौ.” Watch the live transcript, then tap again to finish. You can also use a sample.
+2. Review the draft names and amounts. Use **Confirm name and wage** to resolve a flagged row. Use **Send wage call** beside a ready row or **Send wage calls** for the full batch. Then choose **Open Lakshmi’s phone**.
 3. Tap **Answer** and choose **తెలుగు**. Say "avunu" (yes) twice: once to say you can talk freely, once to confirm. The line is sealed.
 4. On Ramesh's phone, choose **हिन्दी** and say "nahi, aath sau" after consent. The dispute appears for the contractor and the builder.
 5. Open **Builder** and tap **Verify all seals**.
 
-To use two real phones, the app must be served over HTTPS (browsers only allow the microphone on HTTPS or localhost). Deploy it or use a tunnel, then open the worker link on the second phone.
+For two devices, serve the app over HTTPS so both browsers can use their microphones. Copy the private link from the sent row and open it on the worker’s device.
 
 ## What makes it trustworthy
 
 | Rule | Where it lives |
 |---|---|
-| Only a clear yes seals. Silence, noise, mixed answers and errors never do. | `app/intents.py`, `app/service.py`, proved by `tests/test_intents.py` over 30 replies |
+| A clear yes is required to seal. | `app/intents.py`, `app/service.py`, and the [40-case reply evaluation](docs/eval.md) |
 | Above ₹1,000 the worker must say the amount herself. "Yes" is not enough. | `service.reply`, `SAYBACK_LIMIT` |
-| Every amount in a row was actually spoken. Nothing is generated. | `app/extraction.py` is rule based, with no language model in the money path |
+| The wage parser extracts amounts from the transcript and flags uncertain rows for review. | `app/normaliser.py`, `app/extraction.py` |
 | Unclear names and amounts require review before sending. | `app/extraction.py`, `service.edit_entry`, `service.send` |
 | Sealed records are append-only and hash-chained (SHA-256). | `service.seal`, database triggers in `app/db.py`, `service.verify` |
-| ID numbers, OTPs and account numbers said aloud are never stored. | `service.redact` |
+| Transcript storage and server-side live previews mask supported ID, OTP and account number patterns. | `service.redact`, `app/main.py` |
 | Amounts are shown to the worker only after she says she can talk freely. | `web/worker.html` |
 
 ## Languages
 
-The top-right selector controls the page, name script and readback language. Docker Compose uses the bundled Dragonfly recognizer for the contractor's Hindi, Telugu, English and mixed-language recordings when no Sarvam key is set. If the app is run in browser-only mode, the microphone follows the page language and the typed entry accepts mixed sentences.
+The top-right selector controls the page, name script and wage readback. With Dragonfly or Sarvam, the contractor microphone detects Hindi, Telugu and English independently of that selection. The live transcript shows what the recognizer hears. The full recording is processed when the contractor stops, and the wage summary appears in the selected language. In browser-only mode the microphone follows the page language, and typed entry accepts mixed sentences.
 
-The prototype uses five demo names. The contractor can say a name in any supported language or choose it on the draft. SaySlip displays and reads names in the selected language. If an adjustment was spoken but its amount was unclear, check the amount before sending.
+The prototype uses five demo names. The contractor can speak a name in any supported language or select it on the draft. Sayslip displays and reads names in the selected language. If it flags an adjustment amount, review it before sending.
 
 The worker chooses Hindi, Telugu or English after answering each call, including when a corrected wage is sent again. The selected language controls the written prompts, audio and microphone. The server synthesizes each complete Hindi prompt as an audio file using eSpeak NG in Docker or the installed Lekha voice on macOS. The call waits for playback to finish before listening. Tap **फिर सुनें** to replay the prompt.
 
-Number words are understood in English, Hindi and Telugu, in Latin and native scripts, including the Hindi wage fractions: *saade saat sau* (750), *dedh hazaar* (1500), *dhai sau* (250), *sawa*, *paune*. See `app/normaliser.py`.
+The parser handles English, Hindi and Telugu number words, fractions such as *saade saat sau* (750), and Indian digit grouping such as `1,50,000`. See `app/normaliser.py`.
 
 The Telugu and Hindi voice lines in `config/templates.json` and the Telugu number spellings are drafts and should be checked by a native speaker before real use.
 
@@ -91,7 +91,7 @@ python scripts/eval.py
 
 `scripts/eval.py` scores the pipeline on the sentences in `samples/` and writes [docs/eval.md](docs/eval.md) with numbers from that run, including a held-out set that was never used to tune the rules.
 
-156 tests run with no keys and no network: number parsing (50+ phrases), extraction, reply intents with the zero-false-seal check, the status machine, seal integrity for every field, link expiry, escalation with a moved clock, balance, and the HTTP API.
+The submission passes 233 automated tests without API keys or network access. The suite covers amount parsing, mixed-language transcripts, wage review and sending, worker replies, disputes, seal integrity, link expiry and the HTTP API.
 
 ## Layout
 
@@ -100,7 +100,8 @@ app/normaliser.py   spoken amounts to integers
 app/extraction.py   wage sentence to rows
 app/intents.py      worker reply to yes / no / corrected amount / unclear / silence
 app/service.py      status machine, conversation, sealing, disputes, dashboard
-app/speech.py       optional server speech adapter (Sarvam)
+app/speech.py       speech provider routing and optional Sarvam adapter
+app/local_speech.py local multilingual recognition and Hindi synthesis
 app/db.py           SQLite schema and demo people
 app/main.py         HTTP routes
 web/                contractor, worker and builder screens (plain HTML, CSS, JS)
@@ -113,12 +114,13 @@ docs/               pitch deck and demo script
 
 ## Limits of this prototype
 
-- One demo site with two contractors and five selectable demo workers. There is no login; worker links are private random tokens.
+- One demo site with two contractors and five selectable demo workers. Worker access uses private, expiring links. The prototype has no login.
 - The lightweight Docker image used by the Render blueprint omits the offline model. Set a Sarvam key for mixed-language audio on that deployment.
+- The seal stores the worker’s reply transcript. Audio is processed for recognition. Wage calls run in the browser, with links for manual sharing.
+- Escalation appears in the builder view and the log. Automated SMS, WhatsApp and phone delivery are planned.
+- Mixed-language audio was checked with synthetic recordings in Chrome. Real-world recognition accuracy and field usability still need evaluation.
 
-Offline recognition uses [Dragonfly](https://huggingface.co/balasriharsha/dragonfly), a fine-tuned Whisper model, through [whisper.cpp](https://github.com/ggml-org/whisper.cpp). Its model card credits the training and evaluation datasets and documents language-specific limitations.
-- Reply audio is not stored. The seal holds the transcript of what she said.
-- Escalation is recorded in the log. No SMS or WhatsApp message is sent yet.
+Offline recognition uses [Dragonfly](https://huggingface.co/balasriharsha/dragonfly), a fine-tuned Whisper model, through [whisper.cpp](https://github.com/ggml-org/whisper.cpp).
 
 ## Team NS
 

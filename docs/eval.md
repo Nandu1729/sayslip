@@ -1,6 +1,6 @@
 # Evaluation results
 
-Written by `python scripts/eval.py` on 2026-11-28. Every number below was computed in that run.
+Written by `python scripts/eval.py` on 2026-11-30. Every number below was computed in that run.
 
 Engine: rule-based parser and intent rules, no language model, no network. Inputs are text transcripts of the kind a speech engine returns (Latin, Devanagari and Telugu script), so this measures understanding, not speech recognition accuracy. Recognition accuracy with real voices has not been measured yet. The parser rules were tuned on the first 30 wage sentences, so those scores are a regression check. The held-out row is the honest estimate for sentences the rules have not seen.
 
@@ -12,7 +12,7 @@ Engine: rule-based parser and intent rules, no language model, no network. Input
 | Worker replies classified correctly | 40 | at least 95% | 40/40 (100%) | yes |
 | False seals (sealed without a clear yes) | 40 | exactly 0 | 0 | yes |
 | Clear yes that failed to seal | 12 | exactly 0 | 0 | yes |
-| Median time to turn a sentence into saved rows | 20 | under 50 ms | 0.3 ms | yes |
+| Median time to turn a sentence into saved rows | 20 | under 50 ms | 0.1 ms | yes |
 
 ## Cases that did not match
 

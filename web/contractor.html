@@ -46,7 +46,7 @@ let session, contractors = [], workers = [], demoRoster = false, entries = [], c
 const nameEdits = new Map();
 const pendingEdits = new Map();
 let ready = false, serverSpeech = false, micAvailable = true, processing = false, sending = false;
-let heard = {}, heardKey = "transcriptPlaceholder";
+let heard = {}, heardKey = "transcriptPlaceholder", liveTranscript = "";
 let lastJson;
 const microphoneLanguage = () => serverSpeech ? "auto" : getLanguage();
 mic.innerHTML = MIC_SVG + "<span></span>";
@@ -77,7 +77,8 @@ function renderMic() {
   mic.setAttribute("aria-busy", String(processing));
   $("micHint").textContent = t(micAvailable ? "micHint" : V.micProblem || "micError");
   $("speechMode").textContent = ready ? t(serverSpeech ? "mixedMic" : "browserMicLimit") : "";
-  $("heard").textContent = heard[getLanguage()] || t(heardKey);
+  const listeningText = session && !processing ? liveTranscript : "";
+  $("heard").textContent = listeningText || heard[getLanguage()] || t(heardKey);
 }
 
 
@@ -142,10 +143,12 @@ mic.onclick = async () => {
   }
   mic.disabled = $("who").disabled = true;
   V.stopSpeaking();
+  liveTranscript = "";
   showHeard({}, "listen");
   try {
     session = await listen(microphoneLanguage(), {
       continuous: true, maxMs: 25000,
+      onText: (text) => { liveTranscript = text; renderMic(); },
       onProcessing: startProcessing,
     });
     mic.disabled = false;

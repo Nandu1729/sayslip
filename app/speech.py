@@ -49,9 +49,9 @@ def status() -> dict:
     return {"provider": name, "key_set": key_set, "active": active}
 
 
-async def transcribe(audio: bytes, filename: str, lang: str) -> str:
+async def transcribe(audio: bytes, filename: str, lang: str, *, preview: bool = False) -> str:
     if status()["active"] == "local":
-        return await local_speech.transcribe(audio, lang)
+        return await local_speech.transcribe(audio, lang, preview=preview)
     code = LANG_CODES.get(lang, "unknown")
     data = {"model": "saaras:v4", "mode": "codemix" if code == "unknown" else "transcribe",
             "language_code": code}

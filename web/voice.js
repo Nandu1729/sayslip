@@ -37,7 +37,7 @@ export const canListen = async (lang) =>
 // by itself after the speaker pauses (worker).
 export async function listen(lang, { onText = () => {}, onProcessing = () => {}, continuous = false, maxMs = 9000 } = {}) {
   if (!secure) throw new Error("micSecure");
-  if (await recordOnServer(lang)) return listenServer(lang, { maxMs, onProcessing });
+  if (await recordOnServer(lang)) return listenServer(lang, { maxMs, continuous, onText, onProcessing });
   if (!SR) throw new Error("micError");
 
   const rec = new SR();
@@ -73,8 +73,13 @@ export async function listen(lang, { onText = () => {}, onProcessing = () => {},
   return { done, stop: () => { stopped = true; try { rec.stop(); } catch (e) {} return done; } };
 }
 
-async function listenServer(lang, { maxMs, onProcessing }) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+async function listenServer(lang, { maxMs, continuous, onText, onProcessing }) {
+  // Contractor dictation starts after playback stops. Keep quiet consonants
+  // and short mixed-language syllables in the recording.
+  const audio = lang === "auto"
+    ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    : true;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio });
   let rec;
   try { rec = new MediaRecorder(stream); }
   catch (error) {
@@ -82,30 +87,51 @@ async function listenServer(lang, { maxMs, onProcessing }) {
     throw error;
   }
   const chunks = [];
-  let finish;
+  let finish, preview;
   const done = new Promise((resolve) => (finish = resolve));
   const release = () => stream.getTracks().forEach((track) => track.stop());
-  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  rec.onerror = () => {
-    micProblem = "micError";
-    release();
-    finish("__denied__");
-  };
-  rec.onstop = async () => {
-    release();
-    if (!chunks.length) return finish("");
-    onProcessing();
+  const recordingForm = () => {
     const form = new FormData();
     const extension = rec.mimeType.includes("mp4") ? "mp4" : rec.mimeType.includes("ogg") ? "ogg" : "webm";
     form.append("audio", new Blob(chunks, { type: rec.mimeType }), `audio.${extension}`);
     form.append("lang", lang);
-    try { finish((await api("/api/stt", { method: "POST", body: form })).transcript || ""); }
+    return form;
+  };
+  rec.ondataavailable = async (event) => {
+    if (!event.data.size) return;
+    chunks.push(event.data);
+    if (!continuous || rec.state !== "recording" || preview) return;
+    const controller = new AbortController();
+    preview = controller;
+    try {
+      const { transcript } = await api("/api/stt?preview=true", {
+        method: "POST", body: recordingForm(), signal: controller.signal,
+      });
+      if (!controller.signal.aborted && rec.state === "recording" && transcript) onText(transcript);
+    } catch { /* A live preview may fail while the full recording still works. */ }
+    finally { preview = null; }
+  };
+  rec.onerror = () => {
+    micProblem = "micError";
+    preview?.abort();
+    release();
+    finish("__denied__");
+  };
+  rec.onstop = async () => {
+    preview?.abort();
+    release();
+    if (!chunks.length) return finish("");
+    onProcessing();
+    try { finish((await api("/api/stt", { method: "POST", body: recordingForm() })).transcript || ""); }
     catch {
       micProblem = "micError";
       finish("__denied__");
     }
   };
-  try { rec.start(); }
+  try {
+    if (continuous) rec.start(1800);
+    else rec.start();
+  }
   catch (error) { release(); throw error; }
   const stop = () => { if (rec.state !== "inactive") rec.stop(); return done; };
   const timer = setTimeout(stop, maxMs);

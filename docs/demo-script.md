@@ -1,19 +1,20 @@
 # Demo video script (target 2:45, limit 3:00)
 
-Record on a laptop in Chrome with a phone beside it, or with two browser windows side by side (contractor on the left, worker phone on the right). Speak every line for real: the judges want to see voice working. Before recording, open the home page and tap **Reset demo data**.
+Record in Chrome using a fresh demo instance. Use a phone over HTTPS or two browser windows side by side for the contractor and worker. Allow microphone access in advance and keep the speaker audible. Start with an empty demo ledger.
 
 | Time | On screen | Say |
 |---|---|---|
-| 0:00–0:20 | Home page | "A construction worker is paid from a register she can't read. Advances and cuts are settled from memory. Sayslip is a wage receipt she can hear." |
-| 0:20–0:50 | Contractor. Tap the mic and speak. | To the app: **"Lakshmi ki 600, advance 100. Ramesh ko saat sau. Mary twelve hundred."** Then: "The contractor just talks, in mixed Telugu, Hindi and English. Rows appear. Nothing typed." |
-| 0:50–1:00 | Confirm the names and wages. Tap **Send wage calls (3)**. | "SaySlip reads back the confirmed names and wages. Each worker gets a private link." |
-| 1:00–1:35 | Lakshmi's phone. Tap **Answer**, then **తెలుగు**. | Let the phone speak Telugu. Answer **"avunu"**, then **"avunu"**. "It first asks if she can talk freely. Then it reads her wage. She says yes, and the line is sealed." |
-| 1:35–2:00 | Ramesh's phone. Choose **हिन्दी**. | Answer **"haan"**, then **"nahi, aath sau"**. "Ramesh says no, it was 800. That is a dispute, in his own words." |
+| 0:00–0:20 | Home page | “A worker may have no copy of what her contractor entered in the wage register. When an advance or deduction is disputed, Sayslip gives her a receipt she can hear and confirm.” |
+| 0:20–0:50 | Contractor. Choose the page language, tap the mic and speak. | Say **“Lakshmi ki six hundred, advance ek sau. Ramesh ku yedu vandalu. Mary twelve hundred.”** Leave the mic open long enough for the live transcript to appear, then stop. Point out the wage summary in the selected language. |
+| 0:50–1:00 | Review Ramesh, Lakshmi and Mary. | Resolve any flagged row with **Confirm name and wage**. Point out **Send wage call** beside each draft and use **Send wage calls (3)** for the batch. Each sent row gets a private link. |
+| 1:00–1:35 | Open Lakshmi’s phone from the sent row. Tap **Answer**, then **తెలుగు**. | Let the prompt finish. Answer **“avunu”**, then **“avunu”**. The first reply gives permission to hear the wage. The second confirms it. |
+| 1:35–2:00 | Open Ramesh’s phone and choose **हिन्दी**. | Listen to the full Hindi prompt. Answer **“haan”**, then **“nahi, aath sau”**. Show the dispute with Ramesh’s reported ₹800 amount. |
 | 2:00–2:15 | Contractor: Needs fixing | Tap **Change to ₹800 and read again**. "The contractor fixes it and it is read to him again." |
-| 2:15–2:30 | Mary's phone. Choose **English**. | Answer **"yes"**, **"yes"**, then **"one thousand two hundred"**. "For large amounts, yes is not enough. She has to say the amount herself." |
-| 2:30–2:45 | Builder. Tap **Verify all seals**. | "The builder sees every contractor's sealed and disputed days, and can prove no sealed amount was changed. Only a clear yes ever seals. Sayslip, by Team NS." |
+| 2:15–2:30 | Open Mary’s phone and choose **English**. | Answer **“yes”**, **“yes”**, then **“one thousand two hundred.”** Point out the extra spoken amount check above ₹1,000. |
+| 2:30–2:45 | Builder. Tap **Verify all seals**. | “The builder sees sealed, disputed and waiting lines by contractor, and can check whether a sealed wage record was changed.” |
 
-Tips
-- If recognition mishears, tap the row and correct it on camera. That is a feature, not a failure.
-- Keep the phone volume up so the read-aloud is audible.
-- Upload to YouTube as Public or Unlisted. Check the length is under 3:00 after upload.
+**Recording checklist**
+
+- Show a correction if the recognizer mishears a name or amount.
+- Open the worker link yourself to demonstrate the browser-based call.
+- If submitting a YouTube link, set it to Public or Unlisted and check that it opens without signing in.

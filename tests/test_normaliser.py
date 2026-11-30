@@ -43,6 +43,12 @@ def test_two_amounts_stay_separate():
     assert find_amounts("Lakshmi 600 advance 100") == [600, 100]
 
 
+def test_indian_digit_grouping_preserves_the_whole_amount():
+    assert find_amounts("1,50,000") == [150000]
+    assert find_amounts("१२,३४,५६७") == [1234567]
+    assert find_amounts("1,50,000 2,500") == [150000, 2500]
+
+
 def test_words_that_are_not_numbers():
     assert parse_amount("haan sahi hai") is None
     assert parse_amount("") is None
@@ -61,6 +67,7 @@ def test_words_that_are_not_numbers():
     ("do hazaar paanch hazaar", [2000, 5000]),
     ("do hazaar twenty five thousand", [2000, 25000]),
     ("do hazaar sawa hazaar", [2000, 1250]),
+    ("Ravi ko do hazaar saade", [2000]),
     ("one hundred twenty thousand", [120000]),
 ])
 def test_fractions_and_thousands(text, expected):

@@ -11,38 +11,36 @@ when the worker is not recognised or the wage is missing or implausible.
 from __future__ import annotations
 
 from .names import clean_name, valid_name
-from .normaliser import Tok, tokenize
+from .normaliser import CURRENCY_WORDS, Tok, tokenize
 
 KEYWORDS = {
     "wage": {"wage", "wages", "salary", "mazdoori", "majduri", "mazduri", "majdoori", "dihadi",
-             "kooli", "kuli", "coolie", "मजदूरी", "मज़दूरी", "दिहाड़ी", "కూలీ", "కూలి"},
+             "kooli", "kuli", "coolie", "मजदूरी", "मज़दूरी", "दिहाड़ी", "कूली", "कुली", "కూలీ", "కూలి"},
     "advance": {"advance", "advanced", "adwance", "peshgi", "एडवांस", "अडवांस", "पेशगी",
                 "అడ్వాన్స్", "అడ్వాన్సు"},
     "deduction": {"deduction", "deduct", "deducted", "cut", "cutting", "kata", "kaat", "kaata",
                   "kate", "katauti", "kotha", "kota", "fine", "कटौती", "काटा", "काटे", "कटे", "काट",
                   "కోత", "కట్"},
     "paid_today": {"paid", "diya", "diye", "ichanu", "ichhanu", "icchanu", "ichesanu",
-                   "cash", "दिया", "दिए", "दिये", "ఇచ్చాను", "ఇచ్చేశాను"},
+                   "cash", "दिया", "दिए", "दिये", "इच्चानों", "ఇచ్చాను", "ఇచ్చేశాను"},
 }
 _FIELD_OF = {w: field for field, words in KEYWORDS.items() for w in words}
 
 # Verbs that come after their amount ("300 diya", "200 काटे"). They never reach forward.
-_POSTFIX = {"diya", "diye", "दिया", "दिए", "दिये", "ichanu", "ichhanu", "icchanu", "ichesanu",
+_POSTFIX = {"diya", "diye", "दिया", "दिए", "दिये", "इच्चानों", "ichanu", "ichhanu", "icchanu", "ichesanu",
             "ఇచ్చాను", "ఇచ్చేశాను", "kata", "kaata", "kate", "काटा", "काटे", "कटे"}
-# Currency words carry no meaning here and get in the way of "200 rupaye advance".
-_CURRENCY = {"rupees", "rupee", "rupaye", "rupay", "rupaya", "rupiya", "rupayalu", "rupayala", "rs",
-             "रुपये", "रूपये", "रुपए", "रुपया", "रुपय", "रूपयालू", "రూపాయలు", "రూపాయల", "రూపాయి"}
 _JOIN = {"and", "aur", "और", "మరియు", "inka"}
 _BOTH = {"each", "both", "dono", "donon", "दोनों", "iddariki", "ఇద్దరికీ", "ఇద్దరికి", "sabko", "all"}
 _NONE = {"no", "nahi", "nahin", "नहीं", "ledu", "లేదు", "without", "bina"}
 _WAGE_LINK = {"is", "are", "was", "were", "है"}
+_AMBIGUOUS_KOOLI = {"कोली", "कोहली"}
 
 # Case endings stuck to a name: Lakshmiki, లక్ష్మికి, Rameshko.
-_SUFFIXES = ("ki", "ku", "ko", "kee", "కి", "కు", "కీ", "కో", "ని", "को")
+_SUFFIXES = ("ki", "ku", "ko", "kee", "కి", "కు", "కీ", "కో", "ని", "को", "की", "कु")
 _NAME_CUES = _JOIN | _BOTH | set(_SUFFIXES) | {
     "ka", "ke", "for", "gets", "got", "receives", "received", "earns", "को", "का", "की", "के", "s",
 }
-_NAME_FILLER = _CURRENCY | _NONE | _NAME_CUES | _WAGE_LINK | set(_FIELD_OF) | {
+_NAME_FILLER = CURRENCY_WORDS | _NONE | _NAME_CUES | _WAGE_LINK | set(_FIELD_OF) | {
     "today", "worked", "half", "day", "days", "so", "has", "had", "will", "pay",
     "give", "gave", "to", "the", "worker", "of", "she", "he", "his", "her", "took", "from",
     "please", "then", "also", "after", "before", "a", "bit", "put", "just", "about", "only",
@@ -89,6 +87,13 @@ def _candidate_name(raw: str) -> str:
     return name
 
 
+def _spoken_wage_marker(marker: Tok, first: Tok, second: Tok) -> bool:
+    # These transcriptions can also be names. Require the surrounding wage phrase.
+    return ((marker.text == "वागेश" and first.text in _WAGE_LINK and second.value is not None)
+            or (marker.text in _AMBIGUOUS_KOOLI and first.value is not None
+                and second.text in CURRENCY_WORDS))
+
+
 def _worker_spans(transcript: str, toks: list[Tok], workers: list[dict]):
     i = 0
     while i < len(toks):
@@ -105,14 +110,13 @@ def _worker_spans(transcript: str, toks: list[Tok], workers: list[dict]):
         raw_name = clean_name(transcript[toks[i].start:toks[j - 1].end])
         name = _candidate_name(raw_name)
         known = _match_worker(raw_name, workers) or _match_worker(name, workers)
-        # The speech recognizer can write "wages" as वागेश, which can also be a name.
         if (not known and j - i > 1 and j + 1 < len(toks)
-                and toks[j - 1].text == "वागेश" and toks[j].text in _WAGE_LINK
-                and toks[j + 1].value is not None):
+                and _spoken_wage_marker(toks[j - 1], toks[j], toks[j + 1])):
             stem = clean_name(transcript[toks[i].start:toks[j - 2].end])
             worker = _match_worker(stem, workers)
             if worker:
-                toks[j - 1].text = "wages"
+                if toks[j - 1].text == "वागेश":
+                    toks[j - 1].text = "wages"
                 yield i, j - 1, worker, stem
                 i = j
                 continue
@@ -125,7 +129,9 @@ def _worker_spans(transcript: str, toks: list[Tok], workers: list[dict]):
 
 
 def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict | None:
-    toks = [t for t in toks if t.text not in _CURRENCY]
+    ambiguous_name = (len(toks) >= 3 and toks[0].text in _AMBIGUOUS_KOOLI
+                      and _spoken_wage_marker(*toks[:3]))
+    toks = [t for t in toks if t.text not in CURRENCY_WORDS]
     # Anything under 10 is a count ("ek din", "do"), not rupees.
     numbers = [i for i, t in enumerate(toks) if t.value is not None and t.value >= 10]
     if worker is None and not heard and not numbers:
@@ -143,7 +149,7 @@ def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict
 
     # 1. An explicit wage word ("mazdoori 700", "kooli 600") settles which number is the wage.
     for i, t in enumerate(toks):
-        if _FIELD_OF.get(t.text) == "wage" and "wage" not in taken.values():
+        if (_FIELD_OF.get(t.text) == "wage" or (i == 0 and ambiguous_name)) and "wage" not in taken.values():
             pick = free_after(i) or free_before(i)[-1:]
             if pick:
                 taken[pick[0]] = "wage"
@@ -200,9 +206,15 @@ def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict
         row["flag"] = "Advance, deduction and cash add up to more than the wage."
     elif missing_adjustment and not row["flag"]:
         row["flag"] = "Check the amount for the advance, deduction or cash paid."
-    if worker is None and not row["flag"]:
+    if (worker is None or ambiguous_name) and not row["flag"]:
         row["flag"] = "Confirm the worker's name and wage."
     return row
+
+
+def needs_amount_transcription(transcript: str) -> bool:
+    toks = tokenize(transcript)
+    return (not any(t.value is not None for t in toks)
+            and any(t.text in CURRENCY_WORDS or t.text in KEYWORDS["wage"] for t in toks))
 
 
 def extract_rows(transcript: str, workers: list[dict]) -> list[dict]:

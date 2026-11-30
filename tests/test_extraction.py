@@ -69,9 +69,14 @@ def test_mixed_microphone_spellings_keep_demo_names_and_adjustments():
 
 @pytest.mark.parametrize(("text", "expected"), [
     ("इमरान को आरु बंदलू advance one hundred.", ("Imran", 600, 100)),
+    ("इमरान कु आरु बंदलों advance one hundred.", ("Imran", 600, 100)),
     ("रमेश कुएडु बंदलू advance fifty.", ("Ramesh", 700, 50)),
     ("మెరికో ఐదు బందలు advance fifty.", ("Mary", 500, 50)),
     ("సరస్వతికి ఎనిమిది వందలు advance ఏక్సౌ.", ("Saraswati", 800, 100)),
+    ("marry को seven hundred advance रेंडू वंदलू.", ("Mary", 700, 200)),
+    ("लक्ष्मिकी आज की मज़दूरी is seven hundred.", ("Lakshmi", 700, 0)),
+    ("इमरान को six hundred इच्चानों advance एक सौ.", ("Imran", 600, 100)),
+    ("रमेश को एड़ु वंदल याभी advance one hundred.", ("Ramesh", 750, 100)),
 ])
 def test_code_mixed_audio_amounts_written_in_another_script(text, expected):
     [row] = rows(text)
@@ -82,6 +87,27 @@ def test_code_mixed_audio_amounts_written_in_another_script(text, expected):
 def test_ambiguous_transcribed_scale_does_not_supply_a_missing_wage():
     [row] = rows("Imran ko बंदलू.")
     assert row["wage"] == 0 and row["flag"]
+
+
+@pytest.mark.parametrize("text", [
+    "Ramesh kooli savv rupeee",
+    "Ramesh కూలీ सौ rupees",
+    "రమేష్ కూలీ సౌ రూపాయలు",
+    "रमेश कूली सौ rupees.",
+])
+def test_ramesh_kooli_sau_rupees(text):
+    [row] = rows(text)
+    assert (row["worker_name"], row["wage"], row["flag"]) == ("Ramesh", 100, "")
+
+
+def test_ambiguous_kooli_spelling_requires_name_confirmation():
+    [row] = rows("रमेश कोली सौ rupees.")
+    assert (row["worker_name"], row["wage"], row["flag"]) == (
+        "Ramesh", 100, "Confirm the worker's name and wage.",
+    )
+    workers = db.workers() + [{"id": 42, "name": "रमेश कोली", "aliases": [], "lang": "hi"}]
+    [row] = extract_rows("रमेश कोली सौ rupees.", workers)
+    assert (row["worker_id"], row["wage"], row["flag"]) == (42, 100, "")
 
 
 def test_english_wages_match_transcribed_demo_names():
