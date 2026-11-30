@@ -129,8 +129,8 @@ def status():
 @app.post("/api/capture")
 def capture(body: CaptureIn):
     captured = service.capture(body.text, body.contractor_id)
-    described = [e for e in captured if e["worker_name"] and e["wage"]
-                 and (e["worker_id"] or not db.demo_roster())]
+    demo = db.demo_roster()
+    described = [e for e in captured if e["wage"] and (e["worker_name"] or demo)]
     return {"transcript": service.redact(body.text), "rows": [_public(e) for e in captured],
             "prompts": _prompts(described)}
 

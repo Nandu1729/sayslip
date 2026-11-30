@@ -20,7 +20,7 @@
     <button id="mic" class="mic"></button>
     <div id="micHint" class="muted small"></div>
     <div id="speechMode" class="muted small"></div>
-    <div id="heard" class="heard hidden" aria-live="polite" style="margin-top:12px;text-align:left"></div>
+    <div id="heard" class="heard" aria-live="polite" style="margin-top:12px;text-align:left"></div>
     <details id="noMic" style="margin-top:12px;text-align:left">
       <summary data-i18n="noMic">No microphone? Use a sample or type</summary>
       <div class="chips" id="samples" style="margin:8px 0"></div>
@@ -44,8 +44,11 @@ const lists = $("lists");
 const phrase = (key, values) => esc(t(key, values));
 let session, contractors = [], workers = [], demoRoster = false, entries = [], contractor = 1;
 const nameEdits = new Map();
-let ready = false, serverSpeech = false, micAvailable = true, processing = false, heard = {}, heardKey = "";
+const pendingEdits = new Map();
+let ready = false, serverSpeech = false, micAvailable = true, processing = false, sending = false;
+let heard = {}, heardKey = "transcriptPlaceholder";
 let lastJson;
+const microphoneLanguage = () => serverSpeech ? "auto" : getLanguage();
 mic.innerHTML = MIC_SVG + "<span></span>";
 
 function renderCapture() {
@@ -73,10 +76,8 @@ function renderMic() {
   mic.classList.toggle("live", !!session && !processing);
   mic.setAttribute("aria-busy", String(processing));
   $("micHint").textContent = t(micAvailable ? "micHint" : V.micProblem || "micError");
-  $("speechMode").textContent = ready && !serverSpeech ? t("browserMicLimit") : "";
-  const text = heard[getLanguage()] || (heardKey ? t(heardKey) : "");
-  $("heard").classList.toggle("hidden", !text);
-  $("heard").textContent = text;
+  $("speechMode").textContent = ready ? t(serverSpeech ? "mixedMic" : "browserMicLimit") : "";
+  $("heard").textContent = heard[getLanguage()] || t(heardKey);
 }
 
 
@@ -84,12 +85,13 @@ $("who").onchange = () => {
   contractor = +$("who").value;
   lastJson = null;
   entries = [];
+  nameEdits.clear();
   showHeard();
   renderRows();
   refresh().catch((error) => toast(message(error.message)));
 };
 
-function showHeard(prompts = {}, key = "") {
+function showHeard(prompts = {}, key = "transcriptPlaceholder") {
   heard = prompts;
   heardKey = key;
   renderMic();
@@ -106,8 +108,10 @@ async function capture(text) {
     showHeard({}, "silence");
     return;
   }
+  const requestedContractor = contractor;
   try {
-    const out = await api("/api/capture", { method: "POST", body: { text, contractor_id: contractor } });
+    const out = await api("/api/capture", { method: "POST", body: { text, contractor_id: requestedContractor } });
+    if (requestedContractor !== contractor) return;
     const key = !out.rows.length ? "noRows" : out.rows.some((row) => row.flag) ? "rowsCheck" : "rowsReady";
     showHeard(out.prompts, key);
     toast(t(key));
@@ -140,7 +144,7 @@ mic.onclick = async () => {
   V.stopSpeaking();
   showHeard({}, "listen");
   try {
-    session = await listen(serverSpeech ? "auto" : getLanguage(), {
+    session = await listen(microphoneLanguage(), {
       continuous: true, maxMs: 25000,
       onProcessing: startProcessing,
     });
@@ -189,6 +193,7 @@ function editable(e) {
         : e.flag ? `<button class="small ghost" data-ok="${e.id}">${phrase("correct")}</button>` : ""}
       ${e.dispute?.claimed_amount ? `<button class="small" data-fix="${e.id}" data-amount="${e.dispute.claimed_amount}">${phrase("fix", { amount: money(e.dispute.claimed_amount) })}</button>` : ""}
       ${e.status !== "draft" ? `<button class="small ghost" data-resend="${e.id}">${phrase("resend", { name: workerName(e) })}</button>` : `<button class="small ghost" data-del="${e.id}">${phrase("remove")}</button>`}
+      ${e.status === "draft" ? `<button class="small" data-send-one="${e.id}">${phrase("sendSingle")}</button>` : ""}
     </div></div>`;
 }
 
@@ -197,18 +202,38 @@ const fixed = (e) => `<div class="card entry"><div><div class="name">${esc(worke
   <div class="actions">${badge(e.status)}
   ${e.status === "sent" ? `<a class="btn small" target="_blank" rel="noopener" href="/worker/${e.token}">${phrase("openPhone", { name: workerName(e) })}</a><button class="small ghost" data-copy="${e.token}">${phrase("copy")}</button>` : ""}</div></div>`;
 
+function draftBlocked(e) {
+  return e.flag || !e.worker_id || !e.wage || nameEdits.has(e.id)
+    || (demoRoster && !workers.some((w) => w.id === e.worker_id));
+}
+
+function syncSendControls() {
+  const batch = $("send");
+  if (!batch) return;
+  let batchDisabled = sending;
+  let batchBlocked = false;
+  for (const e of entries.filter((row) => row.status === "draft")) {
+    const blocked = draftBlocked(e);
+    const disabled = sending || blocked || pendingEdits.has(e.id);
+    lists.querySelector(`[data-send-one="${e.id}"]`).disabled = disabled;
+    batchBlocked ||= blocked;
+    batchDisabled ||= disabled;
+  }
+  batch.disabled = batchDisabled;
+  $("fixFirst").classList.toggle("hidden", !batchBlocked);
+}
+
 function renderRows() {
   const by = (...statuses) => entries.filter((e) => statuses.includes(e.status));
   const drafts = by("draft").reverse();
   const fix = by("disputed", "escalated", "needs_follow_up");
-  const blocked = drafts.some((e) => e.flag || !e.worker_id || !e.wage || nameEdits.has(e.id)
-    || (demoRoster && !workers.some((w) => w.id === e.worker_id)));
   const section = (rows, label, card) => rows.length
     ? `<h2 class="section-title">${phrase(label)} (${count(rows.length)})</h2>${rows.map(card).join("")}` : "";
   lists.innerHTML = section(fix, "disputed", editable) + section(drafts, "review", editable)
-    + (drafts.length ? `<button id="send" class="block" style="margin-top:12px" ${blocked ? "disabled" : ""}>${phrase("send", { n: count(drafts.length) })}</button>
-      ${blocked ? `<p class="small muted">${phrase("fixFirst")}</p>` : ""}` : "")
+    + (drafts.length ? `<button id="send" class="block" style="margin-top:12px">${phrase("send", { n: count(drafts.length) })}</button>
+      <p id="fixFirst" class="small muted">${phrase("fixFirst")}</p>` : "")
     + section(by("sent"), "sent", fixed) + section(by("confirmed"), "confirmed", fixed);
+  syncSendControls();
 }
 
 async function refresh() {
@@ -229,33 +254,59 @@ const act = async (fn) => {
 };
 const edit = (id, body) => api(`/api/entries/${id}`, { method: "PATCH", body });
 const send = (ids) => api("/api/entries/send", { method: "POST", body: { ids } });
+async function sendDrafts(ids) {
+  sending = true;
+  syncSendControls();
+  const requestedContractor = contractor;
+  try {
+    await act(async () => {
+      const out = await send(ids);
+      if (requestedContractor === contractor) announce(out.prompts);
+      toast(t("sentCalls", { n: count(out.sent.length) }));
+    });
+  } finally {
+    sending = false;
+    syncSendControls();
+  }
+}
+
+async function saveDraftEdit(id, fn) {
+  pendingEdits.set(id, (pendingEdits.get(id) || 0) + 1);
+  syncSendControls();
+  try {
+    await act(fn);
+  } finally {
+    const remaining = pendingEdits.get(id) - 1;
+    if (remaining) pendingEdits.set(id, remaining);
+    else pendingEdits.delete(id);
+    syncSendControls();
+  }
+}
+
 lists.addEventListener("input", (event) => {
   if (!event.target.dataset.name) return;
   nameEdits.set(+event.target.dataset.name, event.target.value);
-  $("send").disabled = true;
+  syncSendControls();
 });
 lists.addEventListener("change", (event) => {
   const target = event.target;
   if (target.dataset.f && target.value !== "") {
     target.blur();
-    act(() => edit(target.dataset.id, { [target.dataset.f]: +target.value }));
+    const id = +target.dataset.id;
+    saveDraftEdit(id, () => edit(id, { [target.dataset.f]: +target.value }));
   }
 });
 lists.addEventListener("click", (event) => {
   const button = event.target.closest("button");
-  if (!button) return;
+  if (!button || button.disabled) return;
   const d = button.dataset;
-  if (button.id === "send") act(async () => {
-    button.disabled = true;
-    const out = await send(entries.filter((e) => e.status === "draft").map((e) => e.id));
-    announce(out.prompts);
-    toast(t("sentCalls", { n: count(out.sent.length) }));
-  });
-  if (d.del) act(async () => {
+  if (button.id === "send") sendDrafts(entries.filter((e) => e.status === "draft").map((e) => e.id));
+  if (d.sendOne) sendDrafts([+d.sendOne]);
+  if (d.del) saveDraftEdit(+d.del, async () => {
     await api(`/api/entries/${d.del}`, { method: "DELETE" });
     nameEdits.delete(+d.del);
   });
-  if (d.confirm) act(async () => {
+  if (d.confirm) saveDraftEdit(+d.confirm, async () => {
     const id = +d.confirm;
     const entry = entries.find((row) => row.id === id);
     const worker_name = nameEdits.get(id) ?? entry.worker_name ?? "";
@@ -283,7 +334,7 @@ try {
   demoRoster = settings.demo_roster;
   contractor = contractors[0].id;
   serverSpeech = ["sarvam", "local"].includes(settings.speech.active);
-  micAvailable = V.secure && await canListen(serverSpeech ? "auto" : getLanguage());
+  micAvailable = V.secure && await canListen(microphoneLanguage());
   ready = true;
   $("noMic").open = !micAvailable;
   renderCapture();

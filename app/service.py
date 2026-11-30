@@ -205,7 +205,12 @@ def line(lang: str, key: str, **values) -> str:
 
 
 def readback(entries: list[dict], lang: str) -> str:
-    return " ".join(line(lang, "readback", name=worker_names(e)[lang], wage=e["wage"]) for e in entries)
+    demo = db.demo_roster()
+    return " ".join(
+        line(lang, "unassigned_readback", wage=e["wage"]) if demo and not e["worker_id"]
+        else line(lang, "readback", name=worker_names(e)[lang], wage=e["wage"])
+        for e in entries
+    )
 
 
 def question(e: dict, lang: str | None = None) -> str:

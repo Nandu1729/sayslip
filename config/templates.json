@@ -14,7 +14,8 @@
     "cannot_talk": "సరే. తర్వాత మళ్ళీ ప్రయత్నిస్తాము.",
     "follow_up": "ఇప్పుడు ఏమీ నమోదు చేయలేదు. ఎవరైనా మిమ్మల్ని నేరుగా కలుస్తారు.",
     "balance": "మీకు రావలసిన బాకీ {balance} రూపాయలు.",
-    "readback": "{name} కూలీ {wage} రూపాయలు."
+    "readback": "{name} కూలీ {wage} రూపాయలు.",
+    "unassigned_readback": "{wage} రూపాయలు వినిపించాయి. డెమో కార్మికుడిని ఎంచుకోండి."
   },
   "hi": {
     "consent": "नमस्ते {name}। यह सेस्लिप की कॉल है। अगर आप अभी बात कर सकते हैं, तो हाँ बोलिए। अगर अभी बात नहीं कर सकते, तो नहीं बोलिए।",
@@ -30,7 +31,8 @@
     "cannot_talk": "ठीक है। हम बाद में फिर कोशिश करेंगे।",
     "follow_up": "अभी कुछ दर्ज नहीं किया गया। कोई आपसे सीधे मिलेगा।",
     "balance": "आपका बकाया {balance} रुपये है।",
-    "readback": "{name} की मज़दूरी {wage} रुपये।"
+    "readback": "{name} की मज़दूरी {wage} रुपये।",
+    "unassigned_readback": "{wage} रुपये सुनाई दिए। डेमो कामगार चुनें।"
   },
   "en": {
     "consent": "Hello {name}. This is Sayslip. I have your wage for today. Can you talk freely now? Say yes.",
@@ -46,6 +48,7 @@
     "cannot_talk": "Okay. We will try again later.",
     "follow_up": "Nothing was recorded now. Someone will meet you in person.",
     "balance": "The balance owed to you is {balance} rupees.",
-    "readback": "{name}, {wage} rupees."
+    "readback": "{name}, {wage} rupees.",
+    "unassigned_readback": "Heard {wage} rupees. Choose a demo worker."
   }
 }

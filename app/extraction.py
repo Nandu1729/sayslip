@@ -35,18 +35,19 @@ _CURRENCY = {"rupees", "rupee", "rupaye", "rupay", "rupaya", "rupiya", "rupayalu
 _JOIN = {"and", "aur", "और", "మరియు", "inka"}
 _BOTH = {"each", "both", "dono", "donon", "दोनों", "iddariki", "ఇద్దరికీ", "ఇద్దరికి", "sabko", "all"}
 _NONE = {"no", "nahi", "nahin", "नहीं", "ledu", "లేదు", "without", "bina"}
+_WAGE_LINK = {"is", "are", "was", "were", "है"}
 
 # Case endings stuck to a name: Lakshmiki, లక్ష్మికి, Rameshko.
 _SUFFIXES = ("ki", "ku", "ko", "kee", "కి", "కు", "కీ", "కో", "ని", "को")
 _NAME_CUES = _JOIN | _BOTH | set(_SUFFIXES) | {
     "ka", "ke", "for", "gets", "got", "receives", "received", "earns", "को", "का", "की", "के", "s",
 }
-_NAME_FILLER = _CURRENCY | _NONE | _NAME_CUES | set(_FIELD_OF) | {
-    "today", "worked", "half", "day", "days", "so", "is", "was", "has", "had", "will", "pay",
+_NAME_FILLER = _CURRENCY | _NONE | _NAME_CUES | _WAGE_LINK | set(_FIELD_OF) | {
+    "today", "worked", "half", "day", "days", "so", "has", "had", "will", "pay",
     "give", "gave", "to", "the", "worker", "of", "she", "he", "his", "her", "took", "from",
     "please", "then", "also", "after", "before", "a", "bit", "put", "just", "about", "only",
     "removed", "number", "usme", "mein", "mai", "me", "se", "de", "aaj", "hai", "tha", "din",
-    "kuda", "eeroju", "ki", "उसे", "में", "से", "आज", "है", "दिन", "केवल", "దీని", "కూడా", "ఈరోజు", "ఈ", "రోజు",
+    "kuda", "eeroju", "ki", "उसे", "में", "से", "आज", "दिन", "केवल", "దీని", "కూడా", "ఈరోజు", "ఈ", "రోజు",
     "garu", "जी", "గారు",
 }
 
@@ -104,6 +105,17 @@ def _worker_spans(transcript: str, toks: list[Tok], workers: list[dict]):
         raw_name = clean_name(transcript[toks[i].start:toks[j - 1].end])
         name = _candidate_name(raw_name)
         known = _match_worker(raw_name, workers) or _match_worker(name, workers)
+        # The speech recognizer can write "wages" as वागेश, which can also be a name.
+        if (not known and j - i > 1 and j + 1 < len(toks)
+                and toks[j - 1].text == "वागेश" and toks[j].text in _WAGE_LINK
+                and toks[j + 1].value is not None):
+            stem = clean_name(transcript[toks[i].start:toks[j - 2].end])
+            worker = _match_worker(stem, workers)
+            if worker:
+                toks[j - 1].text = "wages"
+                yield i, j - 1, worker, stem
+                i = j
+                continue
         cue = (j < len(toks) and (
             toks[j].value is not None or toks[j].text in _NAME_CUES or toks[j].text in _FIELD_OF
         )) or (i >= 2 and toks[i - 1].text == "for" and toks[i - 2].value is not None)

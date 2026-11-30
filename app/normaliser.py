@@ -66,6 +66,15 @@ UNITS.update({w: i + 1 for i, w in enumerate(_EN)})
 UNITS.update({"twenty": 20, "thirty": 30, "forty": 40, "fourty": 40, "fifty": 50,
               "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90})
 
+# Mixed speech can be transcribed phonetically in the script used for a name.
+UNITS.update({
+    "वन": 1, "टू": 2, "थ्री": 3, "फोर": 4, "फ़ोर": 4, "फाइव": 5, "फ़ाइव": 5,
+    "सिक्स": 6, "सेवन": 7, "एट": 8, "एइट": 8, "नाइन": 9,
+    "టూ": 2, "త్రీ": 3, "ఫోర్": 4, "ఫైవ్": 5, "సిక్స్": 6, "సెవెన్": 7,
+    "ఎయిట్": 8, "నైన్": 9, "వన్": 1,
+    "फिफ्टी": 50, "फ़िफ़्टी": 50, "ఫిఫ్టీ": 50, "fives": 5,
+})
+
 # Telugu, romanised. Drafts: a native speaker should confirm the spellings.
 UNITS.update({
     "okati": 1, "oka": 1, "rendu": 2, "moodu": 3, "mudu": 3, "nalugu": 4, "naalugu": 4,
@@ -106,12 +115,18 @@ UNITS.update({"dedh": 1.5, "derh": 1.5, "dhai": 2.5, "adhai": 2.5, "डेढ़
 
 HUNDRED = {"sau": 100, "hundred": 100, "hundreds": 100,
            "vanda": 100, "vandalu": 100, "vandala": 100, "nooru": 100, "nuru": 100,
-           "सौ": 100, "వంద": 100, "వందలు": 100, "వందల": 100, "నూరు": 100}
+           "सौ": 100, "हंड्रेड": 100, "हन्ड्रेड": 100, "हण्ड्रेड": 100,
+           "వంద": 100, "వందలు": 100, "వందల": 100, "నూరు": 100, "హండ్రెడ్": 100}
 _TELUGU_HUNDRED_IN_HINDI = {"वन्द", "वंद", "वन्दल", "वंदल"}
 _TELUGU_RUPEES_IN_HINDI = {"रूपयालू", "रूपयालु", "रुपयालू", "रुपयालु", "उपयालू", "रूपये", "रुपये"}
+# Code-mixed dictation can write Telugu units and "vandalu" in another script.
+# These ambiguous spellings are only numbers when the unit and scale occur together.
+_TELUGU_UNITS_IN_HINDI = {"आरु": "ఆరు", "आरू": "ఆరు", "एडु": "ఏడు", "एडू": "ఏడు"}
+_TELUGU_TRANSCRIBED_HUNDREDS = _TELUGU_HUNDRED_IN_HINDI | {"बंदलू", "बंदलु", "బందలు"}
 THOUSAND = {"hazaar": 1000, "hazar": 1000, "hajar": 1000, "hajaar": 1000, "thousand": 1000,
             "veyyi": 1000, "veyi": 1000, "velu": 1000, "vela": 1000,
-            "हज़ार": 1000, "हजार": 1000, "వెయ్యి": 1000, "వేలు": 1000, "వేల": 1000}
+            "हज़ार": 1000, "हजार": 1000, "थाउज़ंड": 1000, "थाउजंड": 1000,
+            "వెయ్యి": 1000, "వేలు": 1000, "వేల": 1000, "థౌజండ్": 1000, "థౌసండ్": 1000}
 FRACTION = {"saade": 0.5, "sade": 0.5, "saadhe": 0.5, "sadhe": 0.5, "साढ़े": 0.5, "साढे": 0.5,
             "sawa": 0.25, "sava": 0.25, "सवा": 0.25,
             "paune": -0.25, "pauney": -0.25, "पौने": -0.25}
@@ -133,7 +148,8 @@ _TELUGU_JOINED.update({
     tens + unit: (tens, unit)
     for tens in _TELUGU_TENS for unit in _TELUGU_NATIVE[1:10]
 })
-_TELUGU_JOINED.update({"వెయ్యిన్నర": ("ఒకటిన్నర", "వెయ్యి"), "veyyinnara": ("okatinara", "veyyi")})
+_TELUGU_JOINED.update({"వెయ్యిన్నర": ("ఒకటిన్నర", "వెయ్యి"), "veyyinnara": ("okatinara", "veyyi"),
+                      "ఏక్సౌ": ("ek", "sau")})
 for word, value in tuple(FUSED.items()):
     if word.endswith("దలు"):
         FUSED[word[:-1]] = value  # ఐదొందల యాభై
@@ -175,6 +191,11 @@ def tokenize(text: str) -> list[Tok]:
             parts = _TELUGU_JOINED.get(word, (word,))
             words.extend(parts)
             positions.extend([match.span()] * len(parts))
+    for i, following in enumerate(words[1:]):
+        if following in _TELUGU_TRANSCRIBED_HUNDREDS:
+            unit = _TELUGU_UNITS_IN_HINDI.get(words[i].removeprefix("कु"), words[i])
+            if unit in _TELUGU_NATIVE[1:10] or unit in ("ఒక", "అయిదు"):
+                words[i:i + 2] = [unit, "వందలు"]
     out: list[Tok] = []
     i = 0
     while i < len(words):

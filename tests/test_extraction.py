@@ -1,3 +1,5 @@
+import pytest
+
 from app import db
 from app.extraction import extract_rows
 
@@ -63,6 +65,56 @@ def test_mixed_microphone_spellings_keep_demo_names_and_adjustments():
     ]
     [mixed] = rows("రమేష్కో ఏడు వందలు రూపాయలు. deduction fifty.")
     assert (mixed["worker_name"], mixed["wage"], mixed["deduction"]) == ("Ramesh", 700, 50)
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("इमरान को आरु बंदलू advance one hundred.", ("Imran", 600, 100)),
+    ("रमेश कुएडु बंदलू advance fifty.", ("Ramesh", 700, 50)),
+    ("మెరికో ఐదు బందలు advance fifty.", ("Mary", 500, 50)),
+    ("సరస్వతికి ఎనిమిది వందలు advance ఏక్సౌ.", ("Saraswati", 800, 100)),
+])
+def test_code_mixed_audio_amounts_written_in_another_script(text, expected):
+    [row] = rows(text)
+    assert (row["worker_name"], row["wage"], row["advance"]) == expected
+    assert not row["flag"]
+
+
+def test_ambiguous_transcribed_scale_does_not_supply_a_missing_wage():
+    [row] = rows("Imran ko बंदलू.")
+    assert row["wage"] == 0 and row["flag"]
+
+
+def test_english_wages_match_transcribed_demo_names():
+    expected = [
+        ("Saraswati", 800, ""), ("Imran", 900, ""), ("Mary", 500, ""),
+    ]
+    for name_and_wage in ("sara swati, 800", "sir swati eight hundred"):
+        heard = f"{name_and_wage}. imron nine hundred. mary five hundred."
+        assert [(r["worker_name"], r["wage"], r["flag"]) for r in rows(heard)] == expected
+
+
+@pytest.mark.parametrize("text", [
+    "Ramesh 200",
+    "Ramesh wages is 200",
+    "Ramesh's wages are two hundred rupees",
+    "रमेश वागेश is two hundred.",
+])
+def test_whole_wage_sentence_keeps_worker_and_amount(text):
+    [row] = rows(text)
+    assert (row["worker_name"], row["wage"], row["flag"]) == ("Ramesh", 200, "")
+
+
+def test_transcribed_wage_keyword_preserves_known_full_names():
+    workers = db.workers() + [{"id": 42, "name": "रमेश वागेश", "aliases": [], "lang": "hi"}]
+    [row] = extract_rows("रमेश वागेश is two hundred.", workers)
+    assert (row["worker_id"], row["wage"], row["flag"]) == (42, 200, "")
+
+
+def test_english_wages_written_in_hindi_and_telugu_script():
+    heard = "लक्ष्मी को सिक्स हंड्रेड। సరస్వతికి ఎయిట్ హండ్రెడ్. मेरी की fives hundred."
+    assert [(r["worker_name"], r["wage"], r["flag"]) for r in rows(heard)] == [
+        ("Lakshmi", 600, ""), ("Saraswati", 800, ""), ("Mary", 500, ""),
+    ]
 
 
 def test_unread_adjustment_is_flagged_for_review():

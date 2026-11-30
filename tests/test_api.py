@@ -175,14 +175,38 @@ def test_prototype_uses_only_demo_names_and_preserves_older_workers(client, monk
     assert status_data["demo_roster"] is True
     assert [w["name"] for w in status_data["workers"]] == ["Lakshmi", "Ramesh", "Saraswati", "Imran", "Mary"]
     assert db.one("SELECT name FROM workers WHERE id=1")["name"] == "Kavya"
-    [draft] = client.post("/api/capture", json={"text": "Kavya six hundred advance वन्द रूपये लु"}).json()["rows"]
+    text = "Kavya six hundred advance वन्द रूपये लु, OTP is 4321"
+    capture = client.post("/api/capture", json={"text": text}).json()
+    [draft] = capture["rows"]
     assert draft["worker_id"] is None and (draft["wage"], draft["advance"]) == (600, 100)
+    assert capture["transcript"] == text.replace("4321", "[number removed]")
+    assert capture["prompts"] == {
+        "en": "Heard 600 rupees. Choose a demo worker.",
+        "hi": "छह सौ रुपये सुनाई दिए। डेमो कामगार चुनें।",
+        "te": "ఆరు వందలు రూపాయలు వినిపించాయి. డెమో కార్మికుడిని ఎంచుకోండి.",
+    }
     path = f"/api/entries/{draft['id']}"
     assert client.patch(path, json={"worker_name": "Kavya"}).status_code == 422
     assert client.patch(path, json={"worker_id": 1}).status_code == 422
     assigned = client.patch(path, json={"worker_id": status_data["workers"][0]["id"]}).json()
     assert assigned["worker_name"] == "Lakshmi" and assigned["flag"] == ""
     assert client.post("/api/entries/send", json={"ids": [draft["id"]]}).status_code == 200
+
+
+def test_individual_send_can_proceed_while_another_wage_needs_review(client, monkeypatch):
+    monkeypatch.setenv("DEMO_ROSTER_ONLY", "1")
+    text = "Lakshmi six hundred. Ramesh seven hundred. Kavya eight hundred."
+    lakshmi, ramesh, unassigned = client.post("/api/capture", json={"text": text}).json()["rows"]
+    path = "/api/entries/send"
+    assert client.post(path, json={"ids": [lakshmi["id"], ramesh["id"], unassigned["id"]]}).status_code == 422
+    individual = client.post(path, json={"ids": [lakshmi["id"]]}).json()
+    assert [row["id"] for row in individual["sent"]] == [lakshmi["id"]]
+    entries = client.get("/api/entries").json()["entries"]
+    assert {row["id"] for row in entries if row["status"] == "draft"} == {ramesh["id"], unassigned["id"]}
+    [mary] = [w for w in client.get("/api/status").json()["workers"] if w["name"] == "Mary"]
+    assert client.patch(f"/api/entries/{unassigned['id']}", json={"worker_id": mary["id"]}).status_code == 200
+    batch = client.post(path, json={"ids": [ramesh["id"], unassigned["id"]]}).json()
+    assert [row["id"] for row in batch["sent"]] == [ramesh["id"], unassigned["id"]]
 
 
 def test_errors_are_plain_messages(client):
