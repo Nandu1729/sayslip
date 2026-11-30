@@ -10,8 +10,7 @@ when the worker is not recognised or the wage is missing or implausible.
 """
 from __future__ import annotations
 
-import difflib
-
+from .names import clean_name, valid_name
 from .normaliser import Tok, tokenize
 
 KEYWORDS = {
@@ -39,33 +38,84 @@ _NONE = {"no", "nahi", "nahin", "नहीं", "ledu", "లేదు", "without
 
 # Case endings stuck to a name: Lakshmiki, లక్ష్మికి, Rameshko.
 _SUFFIXES = ("ki", "ku", "ko", "kee", "కి", "కు", "కీ", "ని", "को")
+_NAME_CUES = _JOIN | _BOTH | set(_SUFFIXES) | {
+    "ka", "ke", "for", "gets", "got", "receives", "received", "earns", "को", "का", "की", "के", "s",
+}
+_NAME_FILLER = _CURRENCY | _NONE | _NAME_CUES | set(_FIELD_OF) | {
+    "today", "worked", "half", "day", "days", "so", "is", "was", "has", "had", "will", "pay",
+    "give", "gave", "to", "the", "worker", "of", "she", "he", "his", "her", "took", "from",
+    "please", "then", "also", "after", "before", "a", "bit", "put", "just", "about", "only",
+    "removed", "number", "usme", "mein", "mai", "me", "se", "de", "aaj", "hai", "tha", "din",
+    "kuda", "eeroju", "ki", "उसे", "में", "से", "आज", "है", "दिन", "केवल", "దీని", "కూడా", "ఈరోజు", "ఈ", "రోజు",
+}
 
 MIN_WAGE, MAX_WAGE = 100, 5000
 
 
 def _match_worker(word: str, workers: list[dict]) -> dict | None:
+    word = clean_name(word).casefold()
     candidates = [word]
     for s in _SUFFIXES:
         if word.endswith(s) and len(word) > len(s) + 2:
             candidates.append(word[: -len(s)])
-    best, best_score = None, 0.0
-    for w in workers:
-        for alias in w["aliases"]:
-            for c in candidates:
-                if c == alias:
-                    return w
-                if len(c) >= 4 and c.isascii() and alias.isascii():
-                    score = difflib.SequenceMatcher(None, c, alias).ratio()
-                    if score > best_score:
-                        best, best_score = w, score
-    return best if best_score >= 0.82 else None
+    for name in candidates:
+        eligible = [w for w in workers if name == word or not word.isascii() or w.get("lang") != "en"]
+        direct = [w for w in eligible if clean_name(w["name"]).casefold() == name]
+        if len(direct) == 1:
+            return direct[0]
+        matches = [w for w in eligible if name in w["aliases"]]
+        if len(matches) == 1:
+            return matches[0]
+    return None
+
+
+def _initial(transcript: str, token: Tok) -> bool:
+    return len(token.text) == 1 and transcript[token.end:token.end + 1] == "."
+
+
+def _name_word(transcript: str, token: Tok) -> bool:
+    return (token.value is None and valid_name(token.text)
+            and (token.text not in _NAME_FILLER or _initial(transcript, token)))
+
+
+def _candidate_name(raw: str) -> str:
+    name = clean_name(raw)
+    # Telugu case particles may be attached in a speech transcript. Keep
+    # untreated spellings when the stem is ambiguous (for example జానకి).
+    if name.endswith(("కి", "కు", "కీ")) and name[:-2].endswith(tuple("ాిీుూేైోౌం్") + ("్య", "్ర")):
+        return name[:-2]
+    return name
+
+
+def _worker_spans(transcript: str, toks: list[Tok], workers: list[dict]):
+    i = 0
+    while i < len(toks):
+        if not _name_word(transcript, toks[i]):
+            i += 1
+            continue
+        j = i + 1
+        while j < len(toks) and _name_word(transcript, toks[j]):
+            gap = transcript[toks[j - 1].end:toks[j].start]
+            allowed = " .\t" if _initial(transcript, toks[j - 1]) else " -'’\t"
+            if gap.strip(allowed):
+                break
+            j += 1
+        raw_name = clean_name(transcript[toks[i].start:toks[j - 1].end])
+        name = _candidate_name(raw_name)
+        known = _match_worker(raw_name, workers) or _match_worker(name, workers)
+        cue = (j < len(toks) and (
+            toks[j].value is not None or toks[j].text in _NAME_CUES or toks[j].text in _FIELD_OF
+        )) or (i >= 2 and toks[i - 1].text == "for" and toks[i - 2].value is not None)
+        if known or (cue and valid_name(name)):
+            yield i, j, known, name
+        i = j
 
 
 def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict | None:
     toks = [t for t in toks if t.text not in _CURRENCY]
     # Anything under 10 is a count ("ek din", "do"), not rupees.
     numbers = [i for i, t in enumerate(toks) if t.value is not None and t.value >= 10]
-    if worker is None and not numbers:
+    if worker is None and not heard and not numbers:
         return None
     row = {"worker_id": worker["id"] if worker else None,
            "worker_name": worker["name"] if worker else heard,
@@ -125,14 +175,14 @@ def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict
     if free:
         row["flag"] = "More than one amount heard. Check which one is the wage."
 
-    if worker is None:
-        row["flag"] = "Name not recognised. Pick the worker."
-    elif not row["wage"]:
+    if not row["wage"]:
         row["flag"] = "No wage heard for this worker."
     elif not MIN_WAGE <= row["wage"] <= MAX_WAGE:
         row["flag"] = f"₹{row['wage']} looks unusual for a day's wage. Check it."
     elif row["advance"] + row["deduction"] + row["paid_today"] > row["wage"] and not row["flag"]:
         row["flag"] = "Advance, deduction and cash add up to more than the wage."
+    if worker is None and not row["flag"]:
+        row["flag"] = "Confirm the worker's name and wage."
     return row
 
 
@@ -140,23 +190,19 @@ def extract_rows(transcript: str, workers: list[dict]) -> list[dict]:
     """Rows for every worker named in the transcript, in spoken order."""
     toks = tokenize(transcript)
     segments: list[tuple[dict | None, str, list[Tok]]] = []
-    current: list[Tok] = []
     owner: dict | None = None
     heard = ""
-    for t in toks:
-        w = _match_worker(t.text, workers) if t.value is None else None
-        if w:
-            if owner or current:
-                segments.append((owner, heard, current))
-            owner, heard, current = w, t.text, []
-        else:
-            current.append(t)
-    if owner or current:
-        segments.append((owner, heard, current))
+    cursor = 0
+    for start, end, worker, name in _worker_spans(transcript, toks, workers):
+        if heard or start > cursor:
+            segments.append((owner, heard, toks[cursor:start]))
+        owner, heard, cursor = worker, name, end
+    if heard or cursor < len(toks):
+        segments.append((owner, heard, toks[cursor:]))
 
     # "advance 100 Lakshmi ko 600": words spoken before the first name belong to her.
-    if len(segments) > 1 and segments[0][0] is None and any(
-            _FIELD_OF.get(t.text) for t in segments[0][2]):
+    if len(segments) > 1 and not segments[0][1] and any(
+            _FIELD_OF.get(t.text) or t.text == "for" for t in segments[0][2]):
         lead = segments.pop(0)[2]
         owner, heard, toks_ = segments[0]
         segments[0] = (owner, heard, lead + toks_)
@@ -167,12 +213,12 @@ def extract_rows(transcript: str, workers: list[dict]) -> list[dict]:
         nxt = segments[i + 1][2]
         has_number = any(t.value is not None and t.value >= 10 for t in seg)
         joined = any(t.text in _JOIN for t in seg) or any(t.text in _BOTH for t in nxt)
-        if worker and not has_number and joined and len(seg) <= 3:
+        if name and not has_number and joined and len(seg) <= 3:
             segments[i] = (worker, name, nxt)
 
     rows = []
     for worker, name, seg in segments:
-        row = _rows_from_segment(worker, name or "?", seg)
+        row = _rows_from_segment(worker, name, seg)
         if row:
             rows.append(row)
     return rows

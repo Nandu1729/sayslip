@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS contractors (id INTEGER PRIMARY KEY, name TEXT, site 
 CREATE TABLE IF NOT EXISTS workers (id INTEGER PRIMARY KEY, name TEXT, lang TEXT, aliases TEXT);
 CREATE TABLE IF NOT EXISTS entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  contractor_id INTEGER, worker_id INTEGER, day TEXT,
+  contractor_id INTEGER, worker_id INTEGER, day TEXT, draft_name TEXT NOT NULL DEFAULT '',
   wage INTEGER DEFAULT 0, advance INTEGER DEFAULT 0,
   deduction INTEGER DEFAULT 0, paid_today INTEGER DEFAULT 0,
   status TEXT DEFAULT 'draft', flag TEXT DEFAULT '', transcript TEXT DEFAULT '',
@@ -56,15 +56,6 @@ CREATE TRIGGER IF NOT EXISTS seals_no_delete BEFORE DELETE ON seals
 CONTRACTORS = [(1, "Raju Mestri", "Sri Sai Residency, Hyderabad"),
                (2, "Salim Thekedar", "Sri Sai Residency, Hyderabad")]
 
-# Aliases cover the spellings and scripts a speech engine may return.
-WORKERS = [
-    (1, "Lakshmi", "te", ["lakshmi", "laxmi", "lakshmamma", "లక్ష్మి", "లక్ష్మీ", "लक्ष्मी"]),
-    (2, "Ramesh", "hi", ["ramesh", "రమేష్", "రమేశ్", "रमेश"]),
-    (3, "Saraswati", "te", ["saraswati", "saraswathi", "sarswati", "సరస్వతి", "सरस्वती"]),
-    (4, "Imran", "hi", ["imran", "ఇమ్రాన్", "इमरान"]),
-    (5, "Mary", "en", ["mary", "meri", "మేరీ", "मैरी"]),
-]
-
 
 def db_path() -> str:
     return os.environ.get("DATABASE_PATH", "data/sayslip.db")
@@ -77,10 +68,19 @@ def conn() -> sqlite3.Connection:
             path = db_path()
             if path != ":memory:":
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
-            _conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
-            _conn.row_factory = sqlite3.Row
-            _conn.executescript(SCHEMA)
-            seed()
+            connection = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+            connection.row_factory = sqlite3.Row
+            try:
+                connection.executescript(SCHEMA)
+                connection.execute("BEGIN IMMEDIATE")
+                with connection:
+                    if not any(row["name"] == "draft_name" for row in connection.execute("PRAGMA table_info(entries)")):
+                        connection.execute("ALTER TABLE entries ADD COLUMN draft_name TEXT NOT NULL DEFAULT ''")
+                    seed(connection)
+            except BaseException:
+                connection.close()
+                raise
+            _conn = connection
         return _conn
 
 
@@ -121,15 +121,10 @@ def log(entry_id: int | None, event: str, detail: str = "") -> None:
         (iso(), entry_id, event, detail))
 
 
-def seed() -> None:
-    """Load demo people. Safe to call any number of times."""
-    c = _conn
-    assert c is not None
+def seed(connection: sqlite3.Connection) -> None:
+    """Load the demo contractors. Worker names come from confirmed drafts."""
     for row in CONTRACTORS:
-        c.execute("INSERT OR IGNORE INTO contractors (id, name, site) VALUES (?,?,?)", row)
-    for wid, name, lang, aliases in WORKERS:
-        c.execute("INSERT OR IGNORE INTO workers (id, name, lang, aliases) VALUES (?,?,?,?)",
-                  (wid, name, lang, json.dumps(aliases, ensure_ascii=False)))
+        connection.execute("INSERT OR IGNORE INTO contractors (id, name, site) VALUES (?,?,?)", row)
 
 
 def reset() -> None:
@@ -138,12 +133,12 @@ def reset() -> None:
         c = conn()
         for table in ("entries", "seals", "disputes", "audit_log"):
             c.execute(f"DELETE FROM {table}")
-        seed()
+        seed(c)
 
 
 def workers() -> list[dict]:
     out = []
     for w in q("SELECT * FROM workers ORDER BY id"):
-        w["aliases"] = [unicodedata.normalize("NFC", a).lower() for a in json.loads(w["aliases"])]
+        w["aliases"] = [unicodedata.normalize("NFC", a).casefold() for a in json.loads(w["aliases"])]
         out.append(w)
     return out

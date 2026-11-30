@@ -2,47 +2,50 @@
   "_note": "Voice lines the worker hears. Telugu and Hindi lines are drafts: have a native speaker check them before real use.",
   "te": {
     "consent": "నమస్తే {name}. ఇది సేస్లిప్. మీ ఈ రోజు కూలీ వివరాలు చెప్తాను. ఇప్పుడు మాట్లాడగలరా? అవును అని చెప్పండి.",
-    "q_wage": "{contractor} గారు చెప్పారు: ఈ రోజు మీ కూలీ {wage} రూపాయలు.",
+    "q_wage": "{name}, {contractor} గారు చెప్పిన ప్రకారం ఈ రోజు మీ కూలీ {wage} రూపాయలు.",
     "q_advance": "అడ్వాన్స్ {advance} రూపాయలు.",
     "q_deduction": "కోత {deduction} రూపాయలు.",
     "q_paid": "ఈ రోజు చేతికి ఇచ్చింది {paid_today} రూపాయలు.",
     "q_ask": "ఇది సరైనదేనా? అవును లేదా కాదు అని చెప్పండి.",
     "sayback": "పెద్ద మొత్తం కాబట్టి, దయచేసి మీ కూలీ మొత్తాన్ని మీ నోటితో చెప్పండి.",
-    "sealed": "ధన్యవాదాలు. మీ {wage} రూపాయల కూలీ నమోదు అయ్యింది.",
+    "sealed": "ధన్యవాదాలు, {name}. మీ {wage} రూపాయల కూలీ నమోదు అయ్యింది.",
     "disputed": "సరే. మీ అభ్యంతరం నమోదు అయ్యింది. కాంట్రాక్టర్ సరిచేసి మళ్ళీ వినిపిస్తారు.",
     "repeat": "క్షమించండి, సరిగ్గా వినపడలేదు. మళ్ళీ చెప్పండి.",
     "cannot_talk": "సరే. తర్వాత మళ్ళీ ప్రయత్నిస్తాము.",
     "follow_up": "ఇప్పుడు ఏమీ నమోదు చేయలేదు. ఎవరైనా మిమ్మల్ని నేరుగా కలుస్తారు.",
-    "balance": "మీకు రావలసిన బాకీ {balance} రూపాయలు."
+    "balance": "మీకు రావలసిన బాకీ {balance} రూపాయలు.",
+    "readback": "{name} కూలీ {wage} రూపాయలు."
   },
   "hi": {
-    "consent": "नमस्ते {name}। यह सेस्लिप है। आपकी आज की मज़दूरी बतानी है। क्या आप अभी बात कर सकते हैं? हाँ बोलिए।",
-    "q_wage": "{contractor} ने बताया: आज आपकी मज़दूरी {wage} रुपये है।",
+    "consent": "नमस्ते {name}। यह सेस्लिप की कॉल है। अगर आप अभी बात कर सकते हैं, तो हाँ बोलिए। अगर अभी बात नहीं कर सकते, तो नहीं बोलिए।",
+    "q_wage": "{name}, {contractor} ने बताया कि आज आपकी मज़दूरी {wage} रुपये है।",
     "q_advance": "एडवांस {advance} रुपये।",
     "q_deduction": "कटौती {deduction} रुपये।",
     "q_paid": "आज हाथ में दिए {paid_today} रुपये।",
-    "q_ask": "क्या यह सही है? हाँ या नहीं बोलिए।",
+    "q_ask": "रकम सही है तो हाँ बोलिए। गलत है तो नहीं बोलिए।",
     "sayback": "रकम बड़ी है, इसलिए कृपया अपनी मज़दूरी की रकम खुद बोलकर बताइए।",
-    "sealed": "धन्यवाद। आपकी {wage} रुपये की मज़दूरी दर्ज हो गई।",
+    "sealed": "धन्यवाद, {name}। आपकी {wage} रुपये की मज़दूरी दर्ज हो गई।",
     "disputed": "ठीक है। आपकी आपत्ति दर्ज हो गई। ठेकेदार इसे ठीक करके दोबारा सुनाएगा।",
     "repeat": "माफ़ कीजिए, साफ़ सुनाई नहीं दिया। फिर से बोलिए।",
     "cannot_talk": "ठीक है। हम बाद में फिर कोशिश करेंगे।",
     "follow_up": "अभी कुछ दर्ज नहीं किया गया। कोई आपसे सीधे मिलेगा।",
-    "balance": "आपका बकाया {balance} रुपये है।"
+    "balance": "आपका बकाया {balance} रुपये है।",
+    "readback": "{name} की मज़दूरी {wage} रुपये।"
   },
   "en": {
     "consent": "Hello {name}. This is Sayslip. I have your wage for today. Can you talk freely now? Say yes.",
-    "q_wage": "{contractor} said: your wage today is {wage} rupees.",
+    "q_wage": "{name}, {contractor} reported that your wage today is {wage} rupees.",
     "q_advance": "Advance {advance} rupees.",
     "q_deduction": "Deduction {deduction} rupees.",
     "q_paid": "Paid in hand today {paid_today} rupees.",
     "q_ask": "Is this correct? Say yes or no.",
     "sayback": "This is a large amount, so please say your wage amount yourself.",
-    "sealed": "Thank you. Your wage of {wage} rupees is recorded.",
+    "sealed": "Thank you, {name}. Your wage of {wage} rupees is recorded.",
     "disputed": "Okay. Your objection is recorded. The contractor will fix it and read it to you again.",
     "repeat": "Sorry, I did not hear that clearly. Please say it again.",
     "cannot_talk": "Okay. We will try again later.",
     "follow_up": "Nothing was recorded now. Someone will meet you in person.",
-    "balance": "The balance owed to you is {balance} rupees."
+    "balance": "The balance owed to you is {balance} rupees.",
+    "readback": "{name}, {wage} rupees."
   }
 }

@@ -38,6 +38,22 @@ def test_spelling_variants_and_suffixes():
 def test_unknown_name_is_flagged_not_guessed():
     r = rows("Suresh ko 500")
     assert r[0]["worker_id"] is None and r[0]["flag"]
+    assert r[0]["worker_name"] == "Suresh"
+
+
+def test_new_names_are_extracted_from_mixed_speech_without_a_roster():
+    text = "J. P. Sharma 650 after deduction 50, दीपक वर्मा को सात सौ। అనిత రెడ్డికి ఎనిమిది వందలు."
+    found = extract_rows(text, [])
+    assert [(r["worker_name"], r["wage"], r["deduction"]) for r in found] == [
+        ("J. P. Sharma", 650, 50), ("दीपक वर्मा", 700, 0), ("అనిత రెడ్డి", 800, 0),
+    ]
+    assert all(r["worker_id"] is None and r["flag"] for r in found)
+
+
+def test_exact_names_take_priority_over_particles_and_similar_names():
+    assert extract_rows("జానకి 500", [])[0]["worker_name"] == "జానకి"
+    assert rows("Mary Jane 700")[0]["worker_id"] is None
+    assert rows("Mary Jane 700")[0]["worker_name"] == "Mary Jane"
 
 
 def test_missing_wage_is_flagged():

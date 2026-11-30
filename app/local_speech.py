@@ -1,0 +1,122 @@
+"""On-server audio for Hindi prompts and code-mixed contractor recordings."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import wave
+from array import array
+from pathlib import Path
+
+from starlette.concurrency import run_in_threadpool
+
+
+class SpeechUnavailable(Exception):
+    """The app could not produce or transcribe audio."""
+
+
+_RECOGNIZER = threading.Lock()
+_DOCKER_MODEL = Path("/opt/sayslip/dragonfly.bin")
+_LOCAL_SPEECH = Path(__file__).resolve().parent.parent / "data" / "speech"
+_SAMPLE_RATE = 16000
+
+
+def model_path() -> Path:
+    configured = os.environ.get("WHISPER_MODEL_PATH")
+    if configured:
+        return Path(configured)
+    return _DOCKER_MODEL if _DOCKER_MODEL.is_file() else _LOCAL_SPEECH / "dragonfly.bin"
+
+
+def recognizer() -> str | None:
+    return shutil.which("whisper-cli") or shutil.which(str(_LOCAL_SPEECH / "whisper-cli"))
+
+
+def can_transcribe() -> bool:
+    return bool(recognizer() and shutil.which("ffmpeg") and model_path().is_file())
+
+
+def can_speak_hindi() -> bool:
+    return bool(shutil.which("espeak-ng") or (shutil.which("say") and shutil.which("afconvert")))
+
+
+def _run(command: list[str], timeout: int, data: bytes | None = None) -> None:
+    try:
+        subprocess.run(command, input=data, check=True, timeout=timeout,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SpeechUnavailable() from error
+
+
+def _hindi_audio(text: str) -> bytes:
+    text = text.replace("?", "।").replace("？", "।")
+    with tempfile.TemporaryDirectory(prefix="sayslip-tts-") as directory:
+        target = Path(directory, "prompt.wav")
+        if shutil.which("espeak-ng"):
+            _run(["espeak-ng", "-v", "hi", "-s", "145", "-w", str(target), "--stdin"], 15, text.encode("utf-8"))
+        else:
+            script = Path(directory, "prompt.txt")
+            script.write_text(text, encoding="utf-8")
+            aiff = Path(directory, "prompt.aiff")
+            _run(["say", "-v", "Lekha", "-f", str(script), "-o", str(aiff)], 15)
+            _run(["afconvert", "-f", "WAVE", "-d", "LEI16@22050", str(aiff), str(target)], 10)
+        return target.read_bytes()
+
+
+async def speak_hindi(text: str) -> bytes:
+    return await run_in_threadpool(_hindi_audio, text)
+
+
+def _phrase_boundaries(samples: array) -> list[int]:
+    """Find distinct spoken phrases so Whisper can detect each phrase's language."""
+    window = _SAMPLE_RATE // 100
+    audible = [offset for offset in range(0, len(samples), window)
+               if any(abs(level) > 185 for level in samples[offset:offset + window])]
+    if not audible:
+        return [0, len(samples)]
+    cuts = [0]
+    for before, after in zip(audible, audible[1:]):
+        midpoint = (before + after) // 2
+        if (after - before >= 19 * window and midpoint - cuts[-1] >= 125 * window
+                and audible[-1] - midpoint >= 100 * window):
+            cuts.append(midpoint)
+            if len(cuts) == 6:
+                break
+    return [*cuts, len(samples)]
+
+
+def _transcript(audio: bytes, lang: str) -> str:
+    with _RECOGNIZER, tempfile.TemporaryDirectory(prefix="sayslip-stt-") as directory:
+        sample = Path(directory, "recording.wav")
+        _run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0",
+              "-map", "0:a:0", "-t", "30", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(sample)],
+             15, audio)
+        with wave.open(str(sample)) as pcm:
+            samples = array("h", pcm.readframes(pcm.getnframes()))
+        if not any(abs(level) > 64 for level in samples):
+            return ""
+        cuts = _phrase_boundaries(samples) if lang == "auto" else [0, len(samples)]
+        decoder = recognizer()
+        if not decoder:
+            raise SpeechUnavailable()
+        command = [decoder, "-m", str(model_path()), "-l", lang, "-nt", "-nf", "-bs", "1", "-bo", "1", "-ng", "-otxt"]
+        outputs = []
+        for index, (start, end) in enumerate(zip(cuts, cuts[1:])):
+            take = Path(directory, f"phrase-{index}")
+            with wave.open(str(take.with_suffix(".wav")), "wb") as pcm:
+                pcm.setparams((1, 2, _SAMPLE_RATE, 0, "NONE", "not compressed"))
+                pcm.writeframes(samples[start:end].tobytes())
+            command.extend(("-f", str(take.with_suffix(".wav")), "-of", str(take)))
+            outputs.append(take.with_suffix(".txt"))
+        _run(command, 90)
+        phrases = (result.read_text(encoding="utf-8").strip() for result in outputs if result.is_file())
+        return " ".join(phrase if phrase.endswith((".", "।", "!", "?")) else phrase + "."
+                        for phrase in phrases if phrase)
+
+
+async def transcribe(audio: bytes, lang: str) -> str:
+    if not can_transcribe():
+        raise SpeechUnavailable()
+    return await run_in_threadpool(_transcript, audio, lang)

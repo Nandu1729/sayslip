@@ -15,7 +15,12 @@ h1, h2, h3 { line-height: 1.2; margin: 0; }
 .top a.logo { color: inherit; text-decoration: none; font-weight: 800; font-size: 20px; letter-spacing: -.01em; }
 .top .role { opacity: .85; font-size: 15px; }
 .top .spacer { flex: 1; }
-.top select { min-height: 40px; border-radius: 10px; border: 0; padding: 0 8px; font: inherit; font-size: 15px; max-width: 46vw; }
+.top select { min-height: 44px; border-radius: 10px; border: 0; padding: 0 8px; font: inherit; font-size: 15px; width: auto; max-width: 46vw; }
+.top #pageLanguage { margin-left: auto; flex-shrink: 0; }
+.top #who { min-width: 0; text-overflow: ellipsis; }
+.phone .top { background: #162739; }
+.phone .call { min-height: calc(100dvh - 68px); }
+@media (max-width: 440px) { .top:has(#who) { gap: 8px; } .top:has(#who) .role { display: none; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-top: 12px; }
 .muted { color: var(--muted); }
 .small { font-size: 14px; }
@@ -93,6 +98,7 @@ body.phone { background: #0d1b2a; color: #fff; min-height: 100vh; }
 .final svg { width: 72px; height: 72px; display: block; margin: 0 auto 8px; }
 .final.confirmed { background: #0a7d55; } .final.disputed { background: #b3261e; } .final.other { background: #7a5200; }
 .phone .chip { background: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.3); }
+.phone .ghost { color: #fff; border-color: #b8c2cf; }
 .phone details { width: 100%; max-width: 420px; }
 .phone .muted { color: #b8c2cf; }
 

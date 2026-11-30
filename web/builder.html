@@ -3,53 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sayslip · Builder</title>
+<title data-i18n="builder">Sayslip · Builder</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header class="top"><a class="logo" href="/">Sayslip</a><span class="role">Builder</span></header>
+<header class="top">
+  <a class="logo" href="/">Sayslip</a><span class="role" data-i18n="builder">Builder</span>
+  <select id="pageLanguage" data-i18n-aria-label="language"></select>
+</header>
 <main class="wrap wide">
-  <h1 style="font-size:24px;margin-top:8px">Wage days on your site</h1>
-  <p class="muted" style="margin:4px 0 0">Every sealed line was confirmed aloud by the worker herself.</p>
+  <h1 style="font-size:24px;margin-top:8px" data-i18n="dashboardTitle">Wage days on your site</h1>
+  <p class="muted" style="margin:4px 0 0" data-i18n="dashboardIntro"></p>
   <div id="contractors"></div>
-
   <div class="card">
     <div class="row">
-      <div class="grow"><h2 style="font-size:19px">Proof</h2><div id="proof" class="muted small">Recompute every seal to check that no amount was changed afterwards.</div></div>
-      <button id="verify" class="small">Verify all seals</button>
+      <div class="grow"><h2 style="font-size:19px" data-i18n="proof"></h2><div id="proof" class="muted small"></div></div>
+      <button id="verify" class="small" data-i18n="verify"></button>
     </div>
   </div>
-
-  <h2 class="section-title">Disputes</h2>
+  <h2 class="section-title" data-i18n="disputes"></h2>
   <div id="disputes"></div>
   <div class="row" style="margin-top:12px">
-    <button id="escalate" class="small ghost">Run escalation check</button>
+    <button id="escalate" class="small ghost" data-i18n="escalate"></button>
     <span class="muted small" id="escNote"></span>
   </div>
 </main>
 <script type="module">
-import { api, rupees, esc, badge, toast } from "/static/voice.js";
-const $ = (s) => document.querySelector(s);
-const st = await api("/api/status");
-$("#escNote").textContent = `Disputes not fixed within ${st.escalation_hours} hours come to you.`;
-
-async function refresh() {
-  const d = await api("/api/dashboard");
-  const tile = (n, label, cls = "") => `<div class="count ${cls}"><b>${n}</b><span>${label}</span></div>`;
-  $("#contractors").innerHTML = d.contractors.map((c) => `<div class="card"><div class="row"><h2 class="grow" style="font-size:20px">${esc(c.name)}</h2><span class="muted small">${esc(c.site)}</span></div>
-    <div class="counts">${tile(c.counts.confirmed, "✓ Sealed", "ok")}${tile(c.counts.disputed, "! Disputed", c.counts.disputed ? "bad" : "")}${tile(c.counts.sent, "… Waiting")}${tile(c.counts.needs_follow_up, "☎ Meet in person")}${tile(c.counts.escalated, "▲ Escalated", c.counts.escalated ? "bad" : "")}</div></div>`).join("");
-  $("#disputes").innerHTML = d.disputes.length ? d.disputes.map((x) => `<div class="card"><div class="row"><div class="grow"><b style="font-size:19px">${esc(x.worker_name)}</b> <span class="muted small">· ${esc(x.day)} · ${esc(x.contractor_name)}</span></div>${badge(x.status)}</div>
-    <div class="scroll"><table style="margin-top:8px"><tr><th class="small muted">Contractor said</th><td>“${esc(x.transcript)}”<br><b>${rupees(x.wage)}</b>${x.status === "resolved" ? ' <span class="muted small">(after the fix)</span>' : ""}</td></tr>
-    <tr><th class="small muted">Worker said</th><td>“${esc(x.reply_transcript)}”${x.claimed_amount ? `<br><b>${rupees(x.claimed_amount)}</b>` : ""}</td></tr></table></div></div>`).join("")
-    : '<div class="card muted">No disputes yet. When a worker says “no”, it shows up here with her own words.</div>';
+import { api, esc, badge, status, toast } from "/static/voice.js";
+import { count, displayName, initLanguage, message, money, t } from "/static/i18n.js";
+const $ = (id) => document.getElementById(id);
+const phrase = (key, values) => esc(t(key, values));
+let settings, data, proof;
+function render() {
+  renderProof();
+  if (settings) $("escNote").textContent = t("escalateNote", { n: count(settings.escalation_hours) });
+  if (!data) return;
+  const tile = (n, key, cls = "") => `<div class="count ${cls}"><b>${count(n)}</b><span>${phrase(key)}</span></div>`;
+  $("contractors").innerHTML = data.contractors.map((c) => `<div class="card"><div class="row"><h2 class="grow" style="font-size:20px">${esc(displayName(c.names, c.name))}</h2><span class="muted small">${esc(c.site)}</span></div>
+    <div class="counts">${tile(c.counts.confirmed, "confirmed", "ok")}${tile(c.counts.disputed, "disputed", c.counts.disputed ? "bad" : "")}${tile(c.counts.sent, "sent")}${tile(c.counts.needs_follow_up, "needs_follow_up")}${tile(c.counts.escalated, "escalated", c.counts.escalated ? "bad" : "")}</div></div>`).join("");
+  $("disputes").innerHTML = data.disputes.length ? data.disputes.map((x) => `<div class="card"><div class="row"><div class="grow"><b style="font-size:19px">${esc(displayName(x.worker_names, x.worker_name))}</b> <span class="muted small">· ${esc(x.day)} · ${esc(displayName(x.contractor_names, x.contractor_name))}</span></div>${badge(x.status)}</div>
+    <div class="scroll"><table style="margin-top:8px"><tr><th class="small muted">${phrase("contractorSaid")}</th><td>“${esc(x.transcript)}”<br><b>${money(x.wage)}</b>${x.status === "resolved" ? ` <span class="muted small">${phrase("afterFix")}</span>` : ""}</td></tr>
+    <tr><th class="small muted">${phrase("workerSaid")}</th><td>“${esc(x.reply_transcript)}”${x.claimed_amount ? `<br><b>${money(x.claimed_amount)}</b>` : ""}</td></tr></table></div></div>`).join("")
+    : `<div class="card muted">${phrase("noDisputes")}</div>`;
 }
-$("#verify").onclick = async () => {
-  const v = await api("/api/verify");
-  $("#proof").innerHTML = v.ok ? `<b style="color:var(--ok)">✓ ${v.sealed} sealed record${v.sealed === 1 ? "" : "s"} checked. Nothing was changed.</b>`
-    : `<b style="color:var(--bad)">! ${v.problems.length} problem(s): ${esc(v.problems.map((p) => `entry ${p.entry_id}: ${p.problem}`).join("; "))}</b>`;
+function renderProof() {
+  const el = $("proof");
+  if (!proof) el.textContent = t("proofNote");
+  else if (proof.ok) el.innerHTML = `<b style="color:var(--ok)">${phrase("verified", { n: count(proof.sealed) })}</b>`;
+  else el.innerHTML = `<b style="color:var(--bad)">${phrase("verifyProblems", { n: count(proof.problems.length) })}</b>
+    <ul>${proof.problems.map((p) => `<li>${phrase("entry", { n: count(p.entry_id) })} · ${esc(message(p.problem))}</li>`).join("")}</ul>`;
+}
+initLanguage({ onChange: render });
+render();
+async function refresh() {
+  [settings, data] = await Promise.all([status(), api("/api/dashboard")]);
+  render();
+}
+$("verify").onclick = async () => {
+  try {
+    proof = await api("/api/verify");
+    renderProof();
+  } catch (error) { toast(message(error.message)); }
 };
-$("#escalate").onclick = async () => { const r = await api("/api/jobs/escalate", { method: "POST" }); toast(r.escalated ? `${r.escalated} dispute(s) escalated to you.` : "Nothing is overdue."); refresh(); };
-refresh(); setInterval(() => refresh().catch(() => {}), 4000);
+$("escalate").onclick = async () => {
+  try {
+    const r = await api("/api/jobs/escalate", { method: "POST" });
+    toast(t(r.escalated ? "escalatedCount" : "noEscalation", { n: count(r.escalated) }));
+    await refresh();
+  } catch (error) { toast(message(error.message)); }
+};
+refresh().catch((error) => toast(message(error.message)));
+setInterval(() => refresh().catch(() => {}), 4000);
 </script>
 </body>
 </html>

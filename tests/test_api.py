@@ -1,3 +1,13 @@
+import json
+import sqlite3
+from array import array
+
+import httpx
+import pytest
+
+from app import db, local_speech, speech
+
+
 def test_pages_load_without_keys(client):
     for path in ("/", "/contractor", "/builder", "/worker/anything"):
         r = client.get(path)
@@ -14,12 +24,144 @@ def test_full_loop_over_http(client):
     assert len(rows) == 2
     sent = client.post("/api/entries/send", json={"ids": [r["id"] for r in rows]}).json()["sent"]
     token = sent[0]["token"]
-    assert "600" in client.get(f"/api/confirm/{token}").json()["say"] or True
+    assert client.get(f"/api/confirm/{token}").json()["lang"] == "te"
     client.post(f"/api/confirm/{token}/reply", json={"text": "avunu"})
     out = client.post(f"/api/confirm/{token}/reply", json={"text": "avunu"}).json()
     assert out["status"] == "confirmed"
     assert client.get("/api/verify").json()["ok"]
     assert client.get("/api/dashboard").json()["contractors"][0]["counts"]["confirmed"] == 1
+
+
+@pytest.mark.parametrize(("lang", "hello", "yes", "amount", "words", "recorded"), [
+    ("hi", "नमस्ते", "हाँ", "पंद्रह सौ", "एक हज़ार पाँच सौ", "दर्ज हो गई"),
+    ("te", "నమస్తే", "అవును", "వెయ్యి ఐదొందలు", "వెయ్యి ఐదు వందలు", "నమోదు అయ్యింది"),
+    ("en", "Hello", "yes", "one thousand five hundred", "1500", "is recorded"),
+])
+def test_worker_call_uses_chosen_language_through_sayback(client, lang, hello, yes, amount, words, recorded):
+    text = "లక్ష్మికి पंद्रह सौ advance వంద। रमेश को सात सौ।"
+    capture = client.post("/api/capture", json={"text": text}).json()["rows"]
+    assert [(row["wage"], row["advance"]) for row in capture] == [(1500, 100), (700, 0)]
+    sent = client.post("/api/entries/send", json={"ids": [capture[0]["id"]]}).json()["sent"][0]
+    path = f"/api/confirm/{sent['token']}"
+
+    prompt = client.get(path, params={"lang": lang}).json()
+    assert prompt["lang"] == lang and prompt["say"].startswith(hello)
+    assert words not in prompt["say"]  # consent precedes wage disclosure in the call
+    confirmed_consent = client.post(f"{path}/reply", json={"text": yes, "lang": lang}).json()
+    assert confirmed_consent["stage"] == "question" and words in confirmed_consent["say"]
+    assert client.get(path, params={"lang": lang}).json()["say"] == confirmed_consent["say"]
+    sayback = client.post(f"{path}/reply", json={"text": yes, "lang": lang}).json()
+    assert sayback["stage"] == "sayback"
+    sealed = client.post(f"{path}/reply", json={"text": amount, "lang": lang}).json()
+    assert sealed["status"] == "confirmed" and recorded in sealed["say"]
+    assert client.get(path).json()["lang"] == "te"  # a call choice is not the worker profile
+
+
+def test_corrected_call_can_choose_a_different_language(client):
+    [draft] = client.post("/api/capture", json={"text": "Lakshmi five hundred"}).json()["rows"]
+    def send():
+        result = client.post("/api/entries/send", json={"ids": [draft["id"]]})
+        return result.json()["sent"][0]["token"]
+
+    path = f"/api/confirm/{send()}"
+    client.post(f"{path}/reply", json={"text": "हाँ", "lang": "hi"})
+    dispute = client.post(f"{path}/reply", json={"text": "नहीं, छह सौ", "lang": "hi"}).json()
+    assert dispute["status"] == "disputed" and "आपत्ति" in dispute["say"]
+    client.patch(f"/api/entries/{draft['id']}", json={"wage": 600})
+    path = f"/api/confirm/{send()}"
+    assert client.get(path, params={"lang": "en"}).json()["say"].startswith("Hello")
+    assert client.get(path, params={"lang": "fr"}).status_code == 422
+    assert client.post(f"{path}/reply", json={"text": "yes", "lang": "fr"}).status_code == 422
+
+
+def test_fresh_workspace_confirms_free_form_name_and_reads_hindi_sentences(client, monkeypatch, tmp_path):
+    db.close()
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "fresh.db"))
+    assert client.get("/api/status").json()["workers"] == []
+    capture = client.post("/api/capture", json={"text": "Kavya Sharma ko छह सौ"}).json()
+    [draft] = capture["rows"]
+    assert draft["worker_id"] is None and draft["worker_name"] == "Kavya Sharma"
+    assert draft["worker_names"] == {"en": "Kavya Sharma", "hi": "काव्य शर्म", "te": "కావ్య శర్మ"}
+    assert capture["prompts"]["hi"] == "काव्य शर्म की मज़दूरी छह सौ रुपये।"
+    entry_path = f"/api/entries/{draft['id']}"
+    assert client.post("/api/entries/send", json={"ids": [draft["id"]]}).status_code == 422
+    assert client.patch(entry_path, json={"worker_name": "काव्या शर्मा", "wage": 0}).status_code == 422
+    assert client.get("/api/status").json()["workers"] == []
+    confirmed = client.patch(entry_path, json={"worker_name": "काव्या शर्मा", "wage": 650}).json()
+    assert confirmed["worker_id"] and not confirmed["flag"]
+    assert confirmed["prompts"]["hi"] == "काव्या शर्मा की मज़दूरी छह सौ पचास रुपये।"
+    sent = client.post("/api/entries/send", json={"ids": [draft["id"]]}).json()
+    assert sent["prompts"]["hi"] == confirmed["prompts"]["hi"]
+    call_path = f"/api/confirm/{sent['sent'][0]['token']}"
+    incoming = client.get(call_path, params={"lang": "hi"}).json()
+    assert incoming["worker_name"] == "काव्या शर्मा" and incoming["contractor_name"] == "राजू मेस्त्री"
+    assert "काव्या शर्मा" in incoming["say"] and "रुपये" not in incoming["say"]
+    prompt = client.post(f"{call_path}/reply", json={"text": "हाँ", "lang": "hi"}).json()["say"]
+    assert "काव्या शर्मा, राजू मेस्त्री ने बताया" in prompt
+    assert "छह सौ पचास रुपये" in prompt and "गलत है तो नहीं बोलिए।" in prompt
+    assert "?" not in prompt
+    final = client.post(f"{call_path}/reply", json={"text": "हाँ", "lang": "hi"}).json()
+    assert final["status"] == "confirmed" and "काव्या शर्मा" in final["say"] and "छह सौ पचास" in final["say"]
+
+
+def test_key_automatically_enables_mixed_speech(client, monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    assert client.get("/api/status").json()["speech"]["active"] == "sarvam"
+
+
+def test_mixed_microphone_audio_uses_local_recognizer_without_key(client, monkeypatch):
+    monkeypatch.setattr(local_speech, "can_transcribe", lambda: True)
+
+    async def recognise(audio, lang):
+        assert audio == b"synthetic webm" and lang == "auto"
+        return "నవీన్ కు six hundred, advance एक सौ"
+
+    monkeypatch.setattr(local_speech, "transcribe", recognise)
+    assert client.get("/api/status").json()["speech"]["active"] == "local"
+    response = client.post("/api/stt", files={"audio": ("audio.webm", b"synthetic webm")}, data={"lang": "auto"})
+    assert response.status_code == 200
+    [draft] = client.post("/api/capture", json={"text": response.json()["transcript"]}).json()["rows"]
+    assert (draft["worker_name"], draft["wage"], draft["advance"]) == ("నవీన్", 600, 100)
+
+
+def test_local_recognizer_preserves_phrases_between_language_switches():
+    voice = array("h", [1800]) * 32000
+    pause = array("h", [0]) * 4000
+    recording = voice + pause + voice + pause + voice
+    start, first, second, end = local_speech._phrase_boundaries(recording)
+    assert start == 0 and 32000 <= first <= 36000
+    assert 68000 <= second <= 72000 and end == len(recording)
+
+
+def test_hindi_tts_renders_the_full_prompt_as_one_audio_file(client, monkeypatch):
+    monkeypatch.setattr(local_speech, "can_speak_hindi", lambda: True)
+    prompt = "नमस्ते काव्या। आपकी मज़दूरी पाँच सौ रुपये है। सही है तो हाँ बोलिए।"
+
+    async def render(text):
+        assert text == prompt
+        return b"RIFF-complete-audio"
+
+    monkeypatch.setattr(local_speech, "speak_hindi", render)
+    result = client.post("/api/tts", json={"text": prompt, "lang": "hi"})
+    assert result.headers["content-type"] == "audio/wav"
+    assert result.content == b"RIFF-complete-audio"
+
+
+def test_older_database_keeps_workers_and_wage_rows(client, monkeypatch, tmp_path):
+    db.close()
+    path = tmp_path / "previous.db"
+    old = sqlite3.connect(path)
+    with old:
+        old.executescript(db.SCHEMA.replace(", draft_name TEXT NOT NULL DEFAULT ''", ""))
+        old.execute("INSERT INTO workers VALUES (1, 'Mary', 'en', '[\"మేరీ\"]')")
+        old.execute("INSERT INTO workers VALUES (2, 'Nik', 'en', '[]')")
+        old.execute("INSERT INTO entries (worker_id, contractor_id, wage) VALUES (1, 1, 100)")
+    old.close()
+    monkeypatch.setenv("DATABASE_PATH", str(path))
+    [entry] = client.get("/api/entries").json()["entries"]
+    assert entry["worker_names"]["te"] == "మేరీ" and entry["wage"] == 100
+    new = client.post("/api/capture", json={"text": "Nikki 500"}).json()["rows"]
+    assert new[0]["worker_name"] == "Nikki" and new[0]["worker_id"] is None
 
 
 def test_errors_are_plain_messages(client):
@@ -34,6 +176,31 @@ def test_server_speech_says_key_not_set(client, monkeypatch):
         "provider": "sarvam", "key_set": False, "active": "browser"}
     r = client.post("/api/tts", json={"text": "hello", "lang": "en"})
     assert r.status_code == 503 and "Key not set" in r.json()["error"]
+
+
+def test_sarvam_distinguishes_mixed_capture_from_call_language(client, monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    original_client = speech.httpx.AsyncClient
+    requests = []
+
+    async def sarvam(request):
+        body = await request.aread()
+        requests.append(body)
+        if request.url.path == "/speech-to-text":
+            return httpx.Response(200, json={"transcript": "पाँच सौ"})
+        return httpx.Response(200, json={"audios": ["bXAz"]})
+
+    def fake_client(**kwargs):
+        return original_client(transport=httpx.MockTransport(sarvam), **kwargs)
+
+    monkeypatch.setattr(speech.httpx, "AsyncClient", fake_client)
+    for lang in ("auto", "hi"):
+        result = client.post("/api/stt", files={"audio": ("test.webm", b"test audio")}, data={"lang": lang})
+        assert result.json() == {"transcript": "पाँच सौ"}
+    assert b"\r\n\r\ncodemix\r\n" in requests[0] and b"\r\n\r\nunknown\r\n" in requests[0]
+    assert b"\r\n\r\ntranscribe\r\n" in requests[1] and b"\r\n\r\nhi-IN\r\n" in requests[1]
+    result = client.post("/api/tts", json={"text": "ఐదు వందలు", "lang": "te"})
+    assert result.content == b"mp3" and json.loads(requests[2])["language_code"] == "te-IN"
 
 
 def test_reset(client):

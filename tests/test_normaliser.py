@@ -1,6 +1,6 @@
 import pytest
 
-from app.normaliser import find_amounts, parse_amount
+from app.normaliser import find_amounts, parse_amount, spoken_amount
 
 CASES = [
     # digits
@@ -65,3 +65,25 @@ def test_words_that_are_not_numbers():
 ])
 def test_fractions_and_thousands(text, expected):
     assert find_amounts(text) == expected
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("पाँच सौ छिहत्तर।", 576),
+    ("आठ सौ बयालीस", 842),
+    ("₹६७५", 675),
+    ("రెండువేల ఐదొందల పదిహేను", 2515),
+    ("ఆరువందల యాభైఐదు", 655),
+    ("రెండున్నర వేలు", 2500),
+    ("వెయ్యిన్నర", 1500),
+    ("₹౭౮౦", 780),
+    ("ఐదు hundred पचपन", 555),
+    ("advance वन्द रूपयालू", 100),
+])
+def test_hindi_telugu_and_mixed_transcripts(text, expected):
+    assert find_amounts(text) == [expected]
+
+
+@pytest.mark.parametrize("lang", ["hi", "te"])
+def test_spoken_wage_prompt_round_trips(lang):
+    for wage in range(5001):
+        assert find_amounts(spoken_amount(wage, lang)) == [wage]

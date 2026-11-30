@@ -3,131 +3,237 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sayslip · Your wage</title>
+<title data-i18n="workerTitle">Sayslip · Your wage</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="phone">
+<header class="top">
+  <a class="logo" href="/">Sayslip</a>
+  <select id="pageLanguage" data-i18n-aria-label="language"></select>
+</header>
 <main class="call" id="screen" aria-live="polite"></main>
 
 <script type="module">
 import * as V from "/static/voice.js";
-import { api, listen, canListen, speak, stopSpeaking, rupees, esc, MIC_SVG } from "/static/voice.js";
+import { api, listen, canListen, speak, stopSpeaking, unlockPlayback, esc, MIC_SVG } from "/static/voice.js";
+import { displayName, getLanguage, initLanguage, languages, message, money, setLanguage, t } from "/static/i18n.js";
 
 const token = location.pathname.split("/").pop();
+const confirmPath = `/api/confirm/${token}`;
 const screen = document.querySelector("#screen");
+const menu = document.querySelector("#pageLanguage");
 const PHONE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z"/></svg>';
 const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>';
 const ALERT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 16.5v.5"/></svg>';
+const phrase = (key, values) => esc(t(key, values));
 
-// What the demo buttons "say" for each language.
-const DEMO = {
-  te: (n) => [["అవును", "Yes"], ["కాదు", "No"], [`కాదు, ${n}`, `No, ${n}`], ["నా బాకీ ఎంత", "My balance?"]],
-  hi: (n) => [["हाँ", "Yes"], ["नहीं", "No"], [`नहीं, ${n}`, `No, ${n}`], ["मेरा कितना बाकी है", "My balance?"]],
-  en: (n) => [["yes", "Yes"], ["no", "No"], [`no, ${n}`, `No, ${n}`], ["what is my balance", "My balance?"]],
-};
-const TEXT = {
-  te: { calling: "సేస్లిప్ కాల్ చేస్తోంది", answer: "ఎత్తండి", listen: "వింటున్నాను… చెప్పండి", speak: "చెప్తున్నాను…", think: "ఒక్క నిమిషం…", tap: "మాట్లాడటానికి నొక్కండి" },
-  hi: { calling: "सेस्लिप का कॉल", answer: "उठाइए", listen: "सुन रहा हूँ… बोलिए", speak: "बता रहा हूँ…", think: "एक क्षण…", tap: "बोलने के लिए दबाएँ" },
-  en: { calling: "Sayslip is calling", answer: "Answer", listen: "Listening… speak now", speak: "Speaking…", think: "One moment…", tap: "Tap to speak" },
-};
+let info, micOK = false, phase = "loading", finalStatus, finalSay = "", finalError = "";
+const who = () => `<div class="who">${esc(displayName(info?.worker_names, info?.worker_name))}</div>`;
 
-let info, t, resolveReply = null, session = null, micOK = true;
-
-try { info = await api(`/api/confirm/${token}`); }
-catch (e) { screen.innerHTML = `<div class="final other">${ALERT}${esc(e.message)}</div><a class="btn ghost" style="color:#fff;border-color:#fff" href="/">Back to Sayslip</a>`; throw e; }
-t = TEXT[info.lang] || TEXT.en;
-document.documentElement.lang = info.lang;
-micOK = (await canListen()) && V.secure;
-
-if (info.status !== "sent") final(info.status, "");
-else ring();
+function render() {
+  if (phase === "loading") screen.textContent = t("checking");
+  if (phase === "ring") ring();
+  if (phase === "choose") choose();
+  if (phase === "closed") showFinal();
+}
+initLanguage({ onChange: () => {
+  stopSpeaking();
+  if (phase === "closed") finalSay = "";
+  render();
+}, persist: false });
+render();
 
 function ring() {
-  screen.innerHTML = `<div class="muted">${esc(t.calling)}</div><div class="who">${esc(info.worker_name)}</div>
-    <button class="answer" id="answer">${PHONE}<span>${esc(t.answer)}</span></button>
-    <div class="muted small">Sayslip · ${esc(info.contractor_name)}</div>`;
-  document.querySelector("#answer").onclick = talk;   // the tap also unlocks audio in the browser
+  screen.innerHTML = `<div class="muted">${phrase("calling")}</div>${who()}
+    <button class="answer" id="answer">${PHONE}<span>${phrase("answer")}</span></button>
+    <div class="muted small">Sayslip · ${esc(displayName(info.contractor_names, info.contractor_name))}</div>`;
+  screen.querySelector("#answer").onclick = askLanguage;
 }
 
-function live(say, stage) {
-  const showSlip = stage !== "consent";   // amounts appear only after she says she can talk freely
-  const parts = [info.advance && `Advance ${rupees(info.advance)}`, info.deduction && `Deduction ${rupees(info.deduction)}`, info.paid_today && `Paid ${rupees(info.paid_today)}`].filter(Boolean);
-  screen.innerHTML = `<div class="who">${esc(info.worker_name)}</div>
-    ${showSlip ? `<div class="slip"><div class="rupee">${rupees(info.wage)}</div><div class="parts">${parts.map((p) => `<span>${esc(p)}</span>`).join("")}</div></div>` : ""}
-    <div class="say">${esc(say)}</div>
-    <div class="state" id="state"><span class="dot"></span><span id="stateText"></span></div>
-    <div class="muted" id="heard" style="min-height:1.5em"></div>
-    <button class="mic hidden" id="speakBtn" aria-label="${esc(t.tap)}">${MIC_SVG}<span>${esc(t.tap)}</span></button>
-    <details id="demo" ${micOK ? "" : "open"}><summary class="muted">Demo: no microphone? Tap what ${esc(info.worker_name)} says</summary>
-      <div class="chips" style="justify-content:center;margin-top:8px">
-        ${(DEMO[info.lang] || DEMO.en)(info.wage + 100).map(([say, label]) => `<button class="chip" data-say="${esc(say)}">${esc(say)}<span class="muted small">&nbsp;(${label})</span></button>`).join("")}
-        <button class="chip" data-say="">(stays silent)</button>
-      </div></details>`;
-  screen.querySelectorAll("[data-say]").forEach((b) => (b.onclick = () => answerWith(b.dataset.say)));
-  document.querySelector("#speakBtn").onclick = () => hear();
-}
-
-function setState(kind) {
-  const el = document.querySelector("#state"); if (!el) return;
-  el.className = "state " + kind;
-  document.querySelector("#stateText").textContent = t[{ listening: "listen", speaking: "speak", thinking: "think" }[kind]];
-}
-
-function answerWith(text) {
-  stopSpeaking();
-  if (session) { const s = session; session = null; try { s.stop(); } catch (e) {} }
-  if (resolveReply) { const r = resolveReply; resolveReply = null; r(text); }
-}
-
-// Wait for one reply: from the microphone, or from a demo button.
-function hear() {
-  return new Promise(async (resolve) => {
-    resolveReply = resolve;
-    document.querySelector("#speakBtn")?.classList.add("hidden");
-    if (!micOK) { setState("listening"); return; }
-    try {
-      setState("listening");
-      session = await listen(info.lang, { onText: (x) => { const h = document.querySelector("#heard"); if (h) h.textContent = x ? "“" + x + "”" : ""; } });
-      const mine = session;
-      const text = await mine.done;
-      if (session !== mine) return;          // a demo button answered first
-      session = null;
-      if (text === "__denied__") { micOK = false; document.querySelector("#demo").open = true; document.querySelector("#heard").textContent = (V.micProblem || "Speech recognition is not available in this browser.") + " Tap a reply below."; return; }
-      if (resolveReply) { resolveReply = null; resolve(text); }
-    } catch (e) { micOK = false; const d = document.querySelector("#demo"); if (d) d.open = true; const h = document.querySelector("#heard"); if (h) h.textContent = (V.micProblem || e.message) + " Tap a reply below."; }
-  });
-}
-
-async function talk() {
-  let say = info.say, stage = info.stage;
-  while (true) {
-    live(say, stage);
-    setState("speaking");
-    let early = null;
-    resolveReply = (x) => (early = x);        // a demo tap may interrupt the read-aloud
-    await speak(say, info.lang);
-    resolveReply = null;
-    const text = early !== null ? early : await hear();
-    setState("thinking");
-    let out;
-    try { out = await api(`/api/confirm/${token}/reply`, { method: "POST", body: { text } }); }
-    catch (e) { return final("error", e.message); }
-    if (out.done) { final(out.status, out.say); return speak(out.say, info.lang); }
-    say = out.say; stage = out.stage;
+function choose() {
+  screen.innerHTML = `${who()}<h1 style="font-size:24px">${phrase("chooseCall")}</h1>
+    <div class="chips" style="justify-content:center">${Object.entries(languages)
+      .map(([lang, name]) => `<button class="chip" data-call-lang="${lang}" lang="${lang}">${esc(name)}</button>`).join("")}</div>`;
+  for (const button of screen.querySelectorAll("[data-call-lang]")) {
+    button.onclick = () => startCall(button.dataset.callLang);
   }
 }
 
-function final(status, say) {
-  const kind = status === "confirmed" ? "confirmed" : status === "disputed" ? "disputed" : "other";
-  const label = { confirmed: "Sealed", disputed: "Needs fixing", needs_follow_up: "Meet in person", sent: "Try again later", escalated: "With the builder" }[status] || "Closed";
-  screen.innerHTML = `<div class="who">${esc(info.worker_name)}</div>
-    <div class="final ${kind}">${kind === "confirmed" ? TICK : ALERT}${label}${status === "confirmed" ? `<div class="rupee" style="font-size:48px">${rupees(info.wage)}</div>` : ""}</div>
-    <div class="say">${esc(say)}</div>
-    ${status === "sent" ? `<button class="answer" id="again" style="animation:none">${PHONE}<span>${esc(t.answer)}</span></button>` : ""}
-    <a class="muted small" href="/builder">See the builder's view</a>`;
-  const again = document.querySelector("#again");
-  if (again) again.onclick = async () => { info = await api(`/api/confirm/${token}`); talk(); };
+async function askLanguage() {
+  unlockPlayback();
+  phase = "choose";
+  finalSay = "";
+  render();
+  const lang = getLanguage();
+  await speak(t("chooseCall", {}, lang), lang);
 }
+
+async function startCall(lang) {
+  if (phase !== "choose") return;
+  unlockPlayback();
+  phase = "call";
+  stopSpeaking();
+  setLanguage(lang, { persist: false });
+  menu.disabled = true;
+  screen.textContent = t("checking");
+  try {
+    info = await api(`${confirmPath}?lang=${lang}`);
+    if (info.status !== "sent") return closeCall(info.status);
+    let { say, stage } = info;
+    while (true) {
+      const text = await takeReply(say, stage, lang);
+      const out = await api(`${confirmPath}/reply`, { method: "POST", body: { text, lang } });
+      if (out.done) {
+        closeCall(out.status, out.say);
+        await speak(out.say, lang);
+        return;
+      }
+      ({ say, stage } = out);
+    }
+  } catch (error) { closeCall("error", "", error.message); }
+}
+
+function takeReply(say, stage, lang) {
+  const parts = [[info.advance, "advance"], [info.deduction, "deduction"], [info.paid_today, "paid"]]
+    .filter(([value]) => value)
+    .map(([value, key]) => `<span>${phrase(key)} ${money(value)}</span>`).join("");
+  const yes = t("yes"), no = t("no");
+  const replies = stage === "consent" ? [yes, no]
+    : [yes, no, `${no}, ${info.wage + 100}`, t("balance")];
+  if (stage === "sayback") replies.unshift(String(info.wage));
+  screen.innerHTML = `${who()}
+    ${stage === "consent" ? "" : `<div class="slip"><div class="rupee">${money(info.wage)}</div><div class="parts">${parts}</div></div>`}
+    <div class="say">${esc(say)}</div>
+    <button class="small ghost" id="replay" type="button">${phrase("replay")}</button>
+    <div class="state" id="state"><span class="dot"></span><span id="stateText"></span></div>
+    <div class="muted small hidden" id="audioNotice"></div>
+    <div class="muted" id="heard" style="min-height:1.5em"></div>
+    <button class="mic hidden" id="speakBtn" aria-label="${phrase("tapSpeak")}">${MIC_SVG}<span>${phrase("tapSpeak")}</span></button>
+    <details id="demo" ${micOK ? "" : "open"}><summary class="muted">${phrase("demoReply")}</summary>
+      <div class="chips" style="justify-content:center;margin-top:8px">
+        ${replies.map((text) => `<button class="chip" data-say="${esc(text)}">${esc(text)}</button>`).join("")}
+        <button class="chip" data-say="">${phrase("silenceReply")}</button>
+      </div>
+      <form class="row" id="typedReply" style="margin-top:8px">
+        <input class="grow" type="text" id="replyText" placeholder="${phrase("typeReply")}" aria-label="${phrase("typeReply")}" required>
+        <button type="submit" class="small">${phrase("sendReply")}</button>
+      </form></details>`;
+
+  const button = screen.querySelector("#speakBtn");
+  const replay = screen.querySelector("#replay");
+  const heard = screen.querySelector("#heard");
+  const choices = screen.querySelectorAll("[data-say]");
+  const typed = screen.querySelector("#typedReply");
+  const setState = (style, key) => {
+    screen.querySelector("#state").className = "state " + style;
+    screen.querySelector("#stateText").textContent = t(key);
+  };
+  let session, finished = false, resolveReply;
+  const reply = new Promise((resolve) => { resolveReply = resolve; });
+  const finish = (text) => {
+    if (finished) return;
+    finished = true;
+    stopSpeaking();
+    if (session) void session.stop();
+    button.classList.add("hidden");
+    replay.disabled = true;
+    choices.forEach((choice) => { choice.disabled = true; });
+    for (const control of typed.elements) control.disabled = true;
+    heard.textContent = text ? "“" + text + "”" : "";
+    setState("thinking", "thinking");
+    resolveReply(text);
+  };
+  const fallback = () => {
+    if (finished) return;
+    screen.querySelector("#demo").open = true;
+    heard.textContent = t(V.micProblem || "micError");
+    setState("listening", "demoReply");
+    button.classList.toggle("hidden", !micOK);
+    replay.disabled = false;
+  };
+  const hear = async () => {
+    if (finished) return;
+    button.classList.add("hidden");
+    replay.disabled = true;
+    setState("listening", "listen");
+    try {
+      session = await listen(lang, {
+        maxMs: 6000,
+        onText: (text) => { if (!finished) heard.textContent = text ? "“" + text + "”" : ""; },
+      });
+      if (finished) return void session.stop();
+      const text = await session.done;
+      session = null;
+      if (text === "__denied__") return fallback();
+      finish(text);
+    } catch { fallback(); }
+  };
+  for (const choice of choices) choice.onclick = () => finish(choice.dataset.say);
+  typed.onsubmit = (event) => {
+    event.preventDefault();
+    const text = typed.elements.replyText.value.trim();
+    if (text) finish(text);
+  };
+  button.onclick = hear;
+  const playPrompt = async (autoListen) => {
+    if (finished) return;
+    replay.disabled = true;
+    button.classList.add("hidden");
+    const notice = screen.querySelector("#audioNotice");
+    notice.classList.add("hidden");
+    setState("speaking", "saying");
+    const played = await speak(say, lang);
+    if (finished) return;
+    replay.disabled = false;
+    if (!played) {
+      notice.textContent = t("audioUnavailable");
+      notice.classList.remove("hidden");
+    }
+    if (micOK && played && autoListen) void hear();
+    else if (micOK) {
+      setState("listening", "tapSpeak");
+      button.classList.remove("hidden");
+    } else setState("listening", "demoReply");
+  };
+  replay.onclick = () => playPrompt(false);
+  void playPrompt(true);
+  return reply;
+}
+
+function closeCall(status, say = "", error = "") {
+  phase = "closed";
+  finalStatus = status;
+  finalSay = say;
+  finalError = error;
+  menu.disabled = false;
+  showFinal();
+}
+
+function showFinal() {
+  const kind = ["confirmed", "disputed"].includes(finalStatus) ? finalStatus : "other";
+  const label = finalStatus === "sent" ? "retryCall"
+    : ["confirmed", "disputed", "needs_follow_up", "escalated"].includes(finalStatus) ? finalStatus : "closed";
+  screen.innerHTML = `${who()}
+    <div class="final ${kind}">${kind === "confirmed" ? TICK : ALERT}${phrase(label)}
+      ${kind === "confirmed" ? `<div class="rupee" style="font-size:48px">${money(info.wage)}</div>` : ""}</div>
+    <div class="say">${esc(finalError ? message(finalError) : finalSay)}</div>
+    ${finalSay ? `<button class="small ghost" id="replayFinal" type="button">${phrase("replay")}</button>` : ""}
+    ${finalStatus === "sent" ? `<button class="answer" id="again" style="animation:none">${PHONE}<span>${phrase("answer")}</span></button>` : ""}
+    <a class="muted small" href="/">${phrase("backHome")}</a>`;
+  const again = screen.querySelector("#again");
+  const replay = screen.querySelector("#replayFinal");
+  if (replay) replay.onclick = () => speak(finalSay, getLanguage());
+  if (again) again.onclick = () => { menu.disabled = false; askLanguage(); };
+}
+
+try {
+  info = await api(confirmPath);
+  micOK = V.secure && await canListen().catch(() => false);
+  if (info.status === "sent") {
+    phase = "ring";
+    render();
+  } else closeCall(info.status);
+} catch (error) { closeCall("error", "", error.message); }
 </script>
 </body>
 </html>

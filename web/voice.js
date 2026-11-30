@@ -1,19 +1,11 @@
-// Speech in and out. Uses the browser's own speech engines by default (no key),
-// or the server's Sarvam adapter when SPEECH_PROVIDER=sarvam and a key is set.
+// Speech in and out. Contractor recordings can use a multilingual server recognizer.
 // Browsers only allow the microphone on https:// or localhost. Docker prints
 // http://0.0.0.0:8000, which is neither, so send that to localhost.
 if (location.hostname === "0.0.0.0") location.replace(location.href.replace("//0.0.0.0", "//localhost"));
 
-const LANG = { te: "te-IN", hi: "hi-IN", en: "en-IN" };
+import { languageCodes, t } from "./i18n.js";
 export const secure = window.isSecureContext;
-export let micProblem = secure ? "" : "The microphone only works on https:// or http://localhost. Open this page from one of those.";
-const WHY = {
-  "not-allowed": "Microphone permission is blocked. Click the lock icon in the address bar and allow the microphone.",
-  "service-not-allowed": "Speech recognition is blocked in this browser. Use Google Chrome.",
-  "network": "The browser's speech service could not be reached. Check the internet connection, or use Google Chrome.",
-  "audio-capture": "No microphone was found on this device.",
-  "language-not-supported": "This browser cannot recognise that language. Try another language chip or Google Chrome.",
-};
+export let micProblem = secure ? "micError" : "micSecure";
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 export const api = async (path, options = {}) => {
@@ -28,22 +20,28 @@ export const api = async (path, options = {}) => {
 };
 
 let statusPromise;
-export const status = () => (statusPromise ||= api("/api/status"));
-const useServer = async () => (await status()).speech.active === "sarvam";
+export const status = () => (statusPromise ||= api("/api/status").catch((error) => {
+  statusPromise = null;
+  throw error;
+}));
+const recordOnServer = async (lang) => {
+  const { active } = (await status()).speech;
+  return active === "sarvam" || (active === "local" && lang === "auto");
+};
 
-export const canListen = async () =>
-  (await useServer()) ? !!(navigator.mediaDevices && window.MediaRecorder) : !!SR;
+export const canListen = async (lang) =>
+  (await recordOnServer(lang)) ? !!(navigator.mediaDevices && window.MediaRecorder) : !!SR;
 
 // Start listening. Returns { stop(): Promise<string>, done: Promise<string> }.
 // `continuous` keeps the mic open until stop() (contractor); otherwise it ends
 // by itself after the speaker pauses (worker).
-export async function listen(lang, { onText = () => {}, continuous = false, maxMs = 9000 } = {}) {
-  if (await useServer()) return listenServer(lang, { continuous, maxMs });
-  if (!SR) { micProblem = "This browser has no speech recognition. Use Google Chrome."; throw new Error(micProblem); }
-  if (!secure) throw new Error(micProblem);
+export async function listen(lang, { onText = () => {}, onProcessing = () => {}, continuous = false, maxMs = 9000 } = {}) {
+  if (!secure) throw new Error("micSecure");
+  if (await recordOnServer(lang)) return listenServer(lang, { maxMs, onProcessing });
+  if (!SR) throw new Error("micError");
 
   const rec = new SR();
-  rec.lang = LANG[lang] || "en-IN";
+  rec.lang = languageCodes[lang];
   rec.interimResults = true;
   rec.continuous = continuous;
   let finalText = "", interim = "", stopped = false, finish;
@@ -59,13 +57,13 @@ export async function listen(lang, { onText = () => {}, continuous = false, maxM
   };
   // "no-speech" is real silence. Anything else (permission refused, no network to
   // the speech service, unsupported language) means the mic cannot be used here.
-  rec.onerror = (ev) => { if (ev.error !== "no-speech" && ev.error !== "aborted") { micProblem = WHY[ev.error] || `Speech recognition failed (${ev.error}).`; stopped = true; finish("__denied__"); } };
+  rec.onerror = (ev) => { if (ev.error !== "no-speech" && ev.error !== "aborted") { micProblem = ev.error === "language-not-supported" ? "micLanguageError" : "micError"; stopped = true; finish("__denied__"); } };
   const startedAt = Date.now();
   rec.onstart = () => { micProblem = ""; };
   rec.onend = () => {
     const text = (finalText + interim).trim();
     // An engine that gives up at once, with nothing heard, is not working here.
-    if (!text && !stopped && Date.now() - startedAt < 1500) { micProblem ||= "Speech recognition stopped at once. Use Google Chrome and allow the microphone."; return finish("__denied__"); }
+    if (!text && !stopped && Date.now() - startedAt < 1500) { micProblem ||= "micError"; return finish("__denied__"); }
     if (continuous && !stopped) { try { rec.start(); return; } catch (e) { /* fall through */ } }
     finish(text);
   };
@@ -75,70 +73,162 @@ export async function listen(lang, { onText = () => {}, continuous = false, maxM
   return { done, stop: () => { stopped = true; try { rec.stop(); } catch (e) {} return done; } };
 }
 
-async function listenServer(lang, { continuous, maxMs }) {
+async function listenServer(lang, { maxMs, onProcessing }) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const rec = new MediaRecorder(stream);
+  let rec;
+  try { rec = new MediaRecorder(stream); }
+  catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    throw error;
+  }
   const chunks = [];
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
-  rec.ondataavailable = (e) => chunks.push(e.data);
+  const release = () => stream.getTracks().forEach((track) => track.stop());
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onerror = () => {
+    micProblem = "micError";
+    release();
+    finish("__denied__");
+  };
   rec.onstop = async () => {
-    stream.getTracks().forEach((t) => t.stop());
+    release();
+    if (!chunks.length) return finish("");
+    onProcessing();
     const form = new FormData();
-    form.append("audio", new Blob(chunks, { type: rec.mimeType }), "audio.webm");
+    const extension = rec.mimeType.includes("mp4") ? "mp4" : rec.mimeType.includes("ogg") ? "ogg" : "webm";
+    form.append("audio", new Blob(chunks, { type: rec.mimeType }), `audio.${extension}`);
     form.append("lang", lang);
     try { finish((await api("/api/stt", { method: "POST", body: form })).transcript || ""); }
-    catch (e) { finish(""); }
+    catch {
+      micProblem = "micError";
+      finish("__denied__");
+    }
   };
-  rec.start();
+  try { rec.start(); }
+  catch (error) { release(); throw error; }
   const stop = () => { if (rec.state !== "inactive") rec.stop(); return done; };
-  if (!continuous) setTimeout(stop, Math.min(maxMs, 6000));
+  const timer = setTimeout(stop, maxMs);
+  done.then(() => clearTimeout(timer));
   return { done, stop };
 }
 
-let currentAudio;
-export function stopSpeaking() {
-  if (window.speechSynthesis) speechSynthesis.cancel();
-  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+let playback, player, prepared;
+const audioPlayer = () => (player ||= new Audio());
+
+export function unlockPlayback() {
+  const audio = audioPlayer();
+  if (audio.src) return;
+  // Start this element in the user's answer gesture so later prompts can use it.
+  audio.src = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==";
+  void audio.play().catch(() => {});
 }
 
-// Read text aloud. Always resolves, even when no voice is available: the text
-// is on screen too, so the flow must never hang on audio.
-export async function speak(text, lang) {
-  if (!text) return;
-  stopSpeaking();
-  if (await useServer()) {
-    try {
-      const r = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, lang }) });
-      if (r.ok) {
-        const url = URL.createObjectURL(await r.blob());
-        currentAudio = new Audio(url);
-        await new Promise((resolve) => { currentAudio.onended = currentAudio.onerror = resolve; currentAudio.play().catch(resolve); });
-        return;
-      }
-    } catch (e) { /* fall back to the browser voice */ }
-  }
-  if (!window.speechSynthesis) return;
-  await new Promise((resolve) => {
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = LANG[lang] || "en-IN";
-    const voice = speechSynthesis.getVoices().find((v) => v.lang.replace("_", "-").startsWith(lang));
-    if (voice) u.voice = voice;
-    u.rate = 0.92;
-    u.onend = u.onerror = resolve;
-    setTimeout(resolve, 3000 + text.length * 110); // some browsers never fire onend
-    speechSynthesis.speak(u);
+export function stopSpeaking() {
+  playback?.abort();
+}
+
+function playUntilDone(signal, timeout, start, cancel) {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve(false);
+    const abort = () => {
+      finish(false);
+      cancel();
+    };
+    const timer = setTimeout(abort, timeout);
+    function finish(played) {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      resolve(played);
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    try { start(finish); } catch { finish(false); }
   });
 }
 
-export const hasVoice = (lang) =>
-  !!window.speechSynthesis && speechSynthesis.getVoices().some((v) => v.lang.replace("_", "-").startsWith(lang));
+async function browserVoice(synth, lang) {
+  if (!synth.getVoices().length) {
+    await new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        synth.removeEventListener("voiceschanged", done);
+        resolve();
+      };
+      const timer = setTimeout(done, 500);
+      synth.addEventListener("voiceschanged", done, { once: true });
+    });
+  }
+  const voices = synth.getVoices();
+  const tag = (voice) => voice.lang.replaceAll("_", "-").toLowerCase();
+  return voices.find((voice) => tag(voice) === languageCodes[lang].toLowerCase())
+    || voices.find((voice) => tag(voice).split("-")[0] === lang);
+}
 
-export const rupees = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
+// Return false when the requested voice cannot be played. Never substitute
+// a voice from another language.
+export async function speak(text, lang) {
+  if (!text) return true;
+  if (lang === "hi") text = text.replace(/[?？]+/g, "।");
+  stopSpeaking();
+  const controller = new AbortController();
+  playback = controller;
+  const { signal } = controller;
+  try {
+    if (lang === "hi" || await status().then((s) => s.speech.active === "sarvam", () => false)) {
+      try {
+        if (prepared?.text !== text || prepared.lang !== lang) {
+          const response = await fetch("/api/tts", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, lang }), signal,
+          });
+          if (response.ok) {
+            const blob = await response.blob();
+            if (signal.aborted) return false;
+            if (prepared) URL.revokeObjectURL(prepared.url);
+            prepared = { text, lang, url: URL.createObjectURL(blob) };
+          }
+        }
+        if (prepared?.text === text && prepared.lang === lang) {
+          const audio = audioPlayer();
+          const played = await playUntilDone(signal, 90000, (finish) => {
+            audio.onended = () => { if (audio.ended) finish(true); };
+            audio.onerror = () => finish(false);
+            audio.src = prepared.url;
+            audio.play().catch(() => finish(false));
+          }, () => audio.pause());
+          if (played) return true;
+        }
+      } catch { /* The requested language may also have a browser voice. */ }
+    }
+    const synth = window.speechSynthesis;
+    if (signal.aborted || !synth) return false;
+    const voice = await browserVoice(synth, lang);
+    if (!voice) return false;
+    // Some Hindi voices drop sentences after an Indic punctuation mark.
+    const sentences = lang === "hi" ? text.split(/[।॥]+/).map((s) => s.trim()).filter(Boolean) : [text];
+    let allPlayed = true;
+    for (const sentence of sentences) {
+      if (signal.aborted) return false;
+      const played = await playUntilDone(signal, 3000 + sentence.length * 110, (finish) => {
+        const utterance = new SpeechSynthesisUtterance(sentence);
+        utterance.lang = languageCodes[lang];
+        utterance.voice = voice;
+        utterance.rate = 0.92;
+        utterance.onend = () => finish(true);
+        utterance.onerror = () => finish(false);
+        synth.speak(utterance);
+      }, () => synth.cancel());
+      allPlayed &&= played;
+    }
+    return allPlayed;
+  } finally {
+    if (playback === controller) playback = null;
+  }
+}
+
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-export const STATUS_LABEL = { draft: "Draft", sent: "Waiting for answer", confirmed: "Sealed", disputed: "Needs fixing", needs_follow_up: "Meet in person", escalated: "Escalated", open: "Open", resolved: "Fixed" };
 export const STATUS_ICON = { draft: "✎", sent: "…", confirmed: "✓", disputed: "!", needs_follow_up: "☎", escalated: "▲", open: "!", resolved: "✓" };
-export const badge = (s) => `<span class="badge ${s}"><span aria-hidden="true">${STATUS_ICON[s] || ""}</span>${STATUS_LABEL[s] || s}</span>`;
+export const badge = (s) => `<span class="badge ${s}"><span aria-hidden="true">${STATUS_ICON[s] || ""}</span>${t(s)}</span>`;
 export const MIC_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.9V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.6a6 6 0 0 0 5-5.9Z"/></svg>';
 
 let toastTimer;

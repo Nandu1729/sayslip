@@ -33,9 +33,23 @@ _HINDI_1_99 = (
 
 UNITS: dict[str, float] = {w: i + 1 for i, w in enumerate(_HINDI_1_99)}
 
+_HINDI_NATIVE = (
+    "शून्य एक दो तीन चार पाँच छह सात आठ नौ दस "
+    "ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस बीस "
+    "इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस तीस "
+    "इकतीस बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस चालीस "
+    "इकतालीस बयालीस तैंतालीस चवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास पचास "
+    "इक्यावन बावन तिरपन चौवन पचपन छप्पन सत्तावन अट्ठावन उनसठ साठ "
+    "इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर "
+    "इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उनासी अस्सी "
+    "इक्यासी बयासी तिरासी चौरासी पचासी छियासी सतासी अट्ठासी नवासी नब्बे "
+    "इक्यानवे बानवे तिरानवे चौरानवे पंचानवे छियानवे सत्तानवे अट्ठानवे निन्यानवे"
+).split()
+UNITS.update({unicodedata.normalize("NFC", word): n for n, word in enumerate(_HINDI_NATIVE)})
+
 # Common alternative spellings people (and speech engines) actually produce.
 UNITS.update({
-    "aik": 1, "tin": 3, "chaar": 4, "panch": 5, "paach": 5, "che": 6, "chah": 6, "cheh": 6,
+    "aik": 1, "tin": 3, "chaar": 4, "panch": 5, "paach": 5, "che": 6, "chah": 6, "cheh": 6, "chhah": 6,
     "sat": 7, "aat": 8, "ath": 8, "nao": 9, "dus": 10, "gyara": 11, "bara": 12, "baarah": 12,
     "tera": 13, "chauda": 14, "pandra": 15, "sola": 16, "satra": 17, "athara": 18, "unnis": 19,
     "bis": 20, "pachis": 25, "pacchis": 25, "pachees": 25, "tis": 30, "chalis": 40, "chaalis": 40,
@@ -71,21 +85,30 @@ UNITS.update({
     "पचहत्तर": 75, "अस्सी": 80, "नब्बे": 90,
 })
 
-# Telugu script
-UNITS.update({
-    "ఒకటి": 1, "ఒక": 1, "రెండు": 2, "మూడు": 3, "నాలుగు": 4, "ఐదు": 5, "అయిదు": 5, "ఆరు": 6,
-    "ఏడు": 7, "ఎనిమిది": 8, "తొమ్మిది": 9, "పది": 10, "ఇరవై": 20, "ముప్పై": 30, "ముప్ఫై": 30,
-    "నలభై": 40, "యాభై": 50, "అరవై": 60, "డెబ్బై": 70, "ఎనభై": 80, "తొంభై": 90,
-})
+_TELUGU_NATIVE = (
+    "సున్నా ఒకటి రెండు మూడు నాలుగు ఐదు ఆరు ఏడు ఎనిమిది తొమ్మిది పది "
+    "పదకొండు పన్నెండు పదమూడు పద్నాలుగు పదిహేను పదహారు పదిహేడు పద్దెనిమిది పందొమ్మిది"
+).split()
+_TELUGU_TENS = "ఇరవై ముప్పై నలభై యాభై అరవై డెబ్బై ఎనభై తొంభై".split()
+UNITS.update({word: n for n, word in enumerate(_TELUGU_NATIVE)})
+UNITS.update({word: n * 10 for n, word in enumerate(_TELUGU_TENS, 2)})
+UNITS.update({"ఒక": 1, "అయిదు": 5, "పదనాలుగు": 14,
+              "పదెనిమిది": 18, "పంతొమ్మిది": 19, "ముప్ఫై": 30,
+              "padnalugu": 14, "padihenu": 15, "padaharu": 16,
+              "padihedu": 17, "paddenimidi": 18, "pandommidi": 19, "zero": 0})
 
-# Hindi words that are 1.5 and 2.5 on their own ("dedh sau" = 150).
-UNITS.update({"dedh": 1.5, "derh": 1.5, "dhai": 2.5, "adhai": 2.5, "डेढ़": 1.5, "ढाई": 2.5})
+# Fractional number words before a scale, as in "dedh sau" and "రెండున్నర వేలు".
+UNITS.update({"dedh": 1.5, "derh": 1.5, "dhai": 2.5, "adhai": 2.5, "डेढ़": 1.5, "ढाई": 2.5,
+              "ఒకటిన్నర": 1.5, "రెండున్నర": 2.5, "మూడున్నర": 3.5, "నాలుగున్నర": 4.5,
+              "okatinara": 1.5, "rendunnara": 2.5, "moodunnara": 3.5})
 
 # --- multipliers and fraction prefixes ---------------------------------------
 
 HUNDRED = {"sau": 100, "hundred": 100, "hundreds": 100,
            "vanda": 100, "vandalu": 100, "vandala": 100, "nooru": 100, "nuru": 100,
            "सौ": 100, "వంద": 100, "వందలు": 100, "వందల": 100, "నూరు": 100}
+_TELUGU_HUNDRED_IN_HINDI = {"वन्द", "वंद", "वन्दल", "वंदल"}
+_TELUGU_RUPEES_IN_HINDI = {"रूपयालू", "रूपयालु", "रुपयालू", "रुपयालु", "उपयालू"}
 THOUSAND = {"hazaar": 1000, "hazar": 1000, "hajar": 1000, "hajaar": 1000, "thousand": 1000,
             "veyyi": 1000, "veyi": 1000, "velu": 1000, "vela": 1000,
             "हज़ार": 1000, "हजार": 1000, "వెయ్యి": 1000, "వేలు": 1000, "వేల": 1000}
@@ -101,6 +124,20 @@ FUSED = {"innooru": 200, "rendonda": 200, "rendondalu": 200, "munnooru": 300, "m
          "ఇన్నూరు": 200, "మున్నూరు": 300, "నన్నూరు": 400, "ఐనూరు": 500, "ఐదొందలు": 500,
          "ఆర్నూరు": 600, "ఆరొందలు": 600, "ఏడొందలు": 700, "ఎనిమిదొందలు": 800, "తొమ్మిదొందలు": 900}
 
+_TELUGU_JOINED = {
+    start + end: (start, end)
+    for start in (*_TELUGU_NATIVE[2:10], "ఒక", "అయిదు")
+    for end in ("వంద", "వందలు", "వందల", "వెయ్యి", "వేలు", "వేల")
+}
+_TELUGU_JOINED.update({
+    tens + unit: (tens, unit)
+    for tens in _TELUGU_TENS for unit in _TELUGU_NATIVE[1:10]
+})
+_TELUGU_JOINED.update({"వెయ్యిన్నర": ("ఒకటిన్నర", "వెయ్యి"), "veyyinnara": ("okatinara", "veyyi")})
+for word, value in tuple(FUSED.items()):
+    if word.endswith("దలు"):
+        FUSED[word[:-1]] = value  # ఐదొందల యాభై
+
 _WORD_RE = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|[\wऀ-ॿఀ-౿‌‍]+", re.UNICODE)
 
 
@@ -109,6 +146,8 @@ class Tok:
     """One token of a transcript. `value` is set when it is a number."""
     text: str
     value: int | None = None
+    start: int = 0
+    end: int = 0
 
 
 def _clean(word: str) -> str:
@@ -127,17 +166,24 @@ def tokenize(text: str) -> list[Tok]:
 
     "Lakshmi ki saade saat sau" -> [Lakshmi, ki, 750]
     """
-    words = [_clean(w) for w in _WORD_RE.findall(text or "")]
-    words = [w for w in words if w]
+    separated = (text or "").translate(str.maketrans({"।": " ", "॥": " "}))
+    words = []
+    positions = []
+    for match in _WORD_RE.finditer(separated):
+        word = _clean(match[0].replace("\u200c", "").replace("\u200d", ""))
+        if word:
+            parts = _TELUGU_JOINED.get(word, (word,))
+            words.extend(parts)
+            positions.extend([match.span()] * len(parts))
     out: list[Tok] = []
     i = 0
     while i < len(words):
         value, used = _read_number(words, i)
         if used:
-            out.append(Tok(" ".join(words[i:i + used]), value))
+            out.append(Tok(" ".join(words[i:i + used]), value, positions[i][0], positions[i + used - 1][1]))
             i += used
         else:
-            out.append(Tok(words[i]))
+            out.append(Tok(words[i], start=positions[i][0], end=positions[i][1]))
             i += 1
     return out
 
@@ -187,7 +233,7 @@ def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
             current += Decimal(UNITS[w]) + frac
             frac = 0
             kind = "unit"
-        elif w in HUNDRED:
+        elif w in HUNDRED or (w in _TELUGU_HUNDRED_IN_HINDI and nxt in _TELUGU_RUPEES_IN_HINDI):
             if had_hundred:
                 break
             base = 1 if last_kind in ("", "frac", "thousand") else current
@@ -239,3 +285,29 @@ def parse_amount(text: str) -> int | None:
 def find_amounts(text: str) -> list[int]:
     """Every amount in the text, in order."""
     return [t.value for t in tokenize(text) if t.value is not None]
+
+
+def spoken_amount(amount: int, lang: str) -> str:
+    """Spell out Indic amounts for speech engines that misread numeric digits."""
+    if lang not in ("hi", "te"):
+        return str(amount)
+    if amount < 0:
+        prefix = "ऋण" if lang == "hi" else "మైనస్"
+        return f"{prefix} {spoken_amount(-amount, lang)}"
+    if amount < 100:
+        if lang == "hi":
+            return _HINDI_NATIVE[amount]
+        if amount < 20:
+            return _TELUGU_NATIVE[amount]
+        tens, unit = divmod(amount, 10)
+        return " ".join(filter(None, (_TELUGU_TENS[tens - 2], _TELUGU_NATIVE[unit] if unit else "")))
+
+    scales = ((10_000_000, "करोड़", "కోటి", "కోట్లు"), (100_000, "लाख", "లక్ష", "లక్షలు"),
+              (1000, "हज़ार", "వెయ్యి", "వేలు"), (100, "सौ", "వంద", "వందలు"))
+    for scale, hindi, singular, plural in scales:
+        if amount >= scale:
+            count, rest = divmod(amount, scale)
+            label = hindi if lang == "hi" else singular if count == 1 else plural
+            prefix = label if lang == "te" and count == 1 else f"{spoken_amount(count, lang)} {label}"
+            return f"{prefix} {spoken_amount(rest, lang)}" if rest else prefix
+    raise AssertionError("Missing amount scale")

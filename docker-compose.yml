@@ -3,11 +3,13 @@
 # No .env file and no API keys are needed.
 services:
   sayslip:
-    build: .
+    build:
+      context: .
+      target: multilingual
     ports:
       - "8000:8000"
     environment:
-      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-browser}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-auto}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       SAYBACK_LIMIT: ${SAYBACK_LIMIT:-1000}
       ESCALATION_HOURS: ${ESCALATION_HOURS:-48}

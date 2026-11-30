@@ -2,17 +2,21 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import db, service, speech
+from .local_speech import SpeechUnavailable
+from .names import localized_names
 from .service import RuleError
 
 WEB = Path(__file__).resolve().parent.parent / "web"
+Language = Literal["en", "hi", "te"]
 app = FastAPI(title="Sayslip")
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
@@ -31,6 +35,11 @@ async def _key_not_set(_: Request, exc: speech.KeyNotSet) -> JSONResponse:
 async def _provider_down(_: Request, exc: httpx.HTTPError) -> JSONResponse:
     return JSONResponse({"error": "The speech service did not answer. Using the phone's own voice."},
                         status_code=502)
+
+
+@app.exception_handler(SpeechUnavailable)
+async def _speech_unavailable(_: Request, exc: SpeechUnavailable) -> JSONResponse:
+    return JSONResponse({"error": "Audio processing is unavailable"}, status_code=503)
 
 
 # --- pages -------------------------------------------------------------------
@@ -68,6 +77,7 @@ class CaptureIn(BaseModel):
 
 class EditIn(BaseModel):
     worker_id: int | None = None
+    worker_name: str | None = None
     wage: int | None = None
     advance: int | None = None
     deduction: int | None = None
@@ -80,18 +90,23 @@ class SendIn(BaseModel):
 
 class ReplyIn(BaseModel):
     text: str = ""
+    lang: Language | None = None
 
 
 class SpeakIn(BaseModel):
-    text: str
-    lang: str = "en"
+    text: str = Field(max_length=2500)
+    lang: Language = "en"
 
 
 def _public(e: dict) -> dict:
     """An entry as the contractor and builder see it."""
     keep = ("id", "contractor_id", "worker_id", "worker_name", "worker_lang", "day", "wage",
             "advance", "deduction", "paid_today", "status", "flag", "transcript", "token")
-    return {k: e.get(k) for k in keep}
+    return {**{k: e.get(k) for k in keep}, "worker_names": service.worker_names(e)}
+
+
+def _prompts(entries: list[dict]) -> dict[str, str]:
+    return {lang: service.readback(entries, lang) for lang in ("en", "hi", "te")}
 
 
 @app.get("/api/health")
@@ -105,12 +120,16 @@ def status():
             "sayback_limit": service.setting("SAYBACK_LIMIT", 1000),
             "escalation_hours": service.setting("ESCALATION_HOURS", 48),
             "workers": [{"id": w["id"], "name": w["name"], "lang": w["lang"]} for w in db.workers()],
-            "contractors": db.q("SELECT * FROM contractors ORDER BY id")}
+            "contractors": [{**c, "names": localized_names(c["name"])}
+                            for c in db.q("SELECT * FROM contractors ORDER BY id")]}
 
 
 @app.post("/api/capture")
 def capture(body: CaptureIn):
-    return {"transcript": body.text, "rows": [_public(e) for e in service.capture(body.text, body.contractor_id)]}
+    captured = service.capture(body.text, body.contractor_id)
+    described = [e for e in captured if e["worker_name"] and e["wage"]]
+    return {"transcript": service.redact(body.text), "rows": [_public(e) for e in captured],
+            "prompts": _prompts(described)}
 
 
 @app.get("/api/entries")
@@ -128,7 +147,8 @@ def entries(contractor_id: int = 1):
 
 @app.patch("/api/entries/{entry_id}")
 def edit(entry_id: int, body: EditIn):
-    return _public(service.edit_entry(entry_id, body.model_dump()))
+    e = service.edit_entry(entry_id, body.model_dump())
+    return {**_public(e), **({"prompts": _prompts([e])} if body.worker_name is not None else {})}
 
 
 @app.delete("/api/entries/{entry_id}")
@@ -139,22 +159,26 @@ def delete(entry_id: int):
 
 @app.post("/api/entries/send")
 def send(body: SendIn):
-    return {"sent": [_public(e) for e in service.send(body.ids)]}
+    sent = service.send(body.ids)
+    return {"sent": [_public(e) for e in sent], "prompts": _prompts(sent)}
 
 
 @app.get("/api/confirm/{token}")
-def confirm(token: str):
+def confirm(token: str, lang: Language | None = None):
     e = service.entry_by_token(token)
-    return {"worker_name": e["worker_name"], "lang": e["worker_lang"],
-            "contractor_name": e["contractor_name"], "day": e["day"],
+    lang = lang or e["worker_lang"]
+    names = service.worker_names(e)
+    contractor_names = localized_names(e["contractor_name"])
+    return {"worker_name": names[lang], "worker_names": names, "lang": lang,
+            "contractor_name": contractor_names[lang], "contractor_names": contractor_names, "day": e["day"],
             "wage": e["wage"], "advance": e["advance"], "deduction": e["deduction"],
             "paid_today": e["paid_today"], "status": e["status"], "stage": e["stage"],
-            "say": service.prompt_for(e) if e["status"] == "sent" else ""}
+            "say": service.prompt_for(e, lang) if e["status"] == "sent" else ""}
 
 
 @app.post("/api/confirm/{token}/reply")
 def confirm_reply(token: str, body: ReplyIn):
-    return service.reply(token, body.text)
+    return service.reply(token, body.text, body.lang)
 
 
 @app.get("/api/balance/{worker_id}")
@@ -184,11 +208,16 @@ def reset():
 
 
 @app.post("/api/stt")
-async def stt(audio: UploadFile = File(...), lang: str = Form("en")):
-    text = await speech.transcribe(await audio.read(), audio.filename or "audio.webm", lang)
+async def stt(audio: UploadFile = File(...), lang: Literal["en", "hi", "te", "auto"] = Form("en")):
+    limit = 12 * 1024 * 1024
+    recording = await audio.read(limit + 1)
+    if len(recording) > limit:
+        raise RuleError("Recording is too large", 413)
+    text = await speech.transcribe(recording, audio.filename or "audio.webm", lang) if recording else ""
     return {"transcript": text}
 
 
 @app.post("/api/tts")
 async def tts(body: SpeakIn):
-    return Response(await speech.speak(body.text, body.lang), media_type="audio/mpeg")
+    audio, media_type = await speech.speak(body.text, body.lang)
+    return Response(audio, media_type=media_type, headers={"Cache-Control": "no-store"})

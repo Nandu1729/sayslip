@@ -12,6 +12,8 @@ from pathlib import Path
 from . import db
 from .extraction import extract_rows
 from .intents import classify
+from .names import clean_name, localized_name, localized_names, script_of, valid_name
+from .normaliser import spoken_amount
 
 TEMPLATES = json.loads(
     (Path(__file__).resolve().parent.parent / "config" / "templates.json").read_text("utf8"))
@@ -59,7 +61,8 @@ def redact(text: str) -> str:
 # --- entries -----------------------------------------------------------------
 
 def get_entry(entry_id: int) -> dict:
-    e = db.one("""SELECT e.*, w.name AS worker_name, w.lang AS worker_lang,
+    e = db.one("""SELECT e.*, COALESCE(w.name, NULLIF(e.draft_name, '')) AS worker_name,
+                         w.lang AS worker_lang, w.aliases AS worker_aliases,
                          c.name AS contractor_name
                   FROM entries e LEFT JOIN workers w ON w.id = e.worker_id
                   LEFT JOIN contractors c ON c.id = e.contractor_id WHERE e.id = ?""", (entry_id,))
@@ -94,9 +97,9 @@ def capture(transcript: str, contractor_id: int, day: str | None = None) -> list
                 row["flag"] = f"{row['worker_name']} already has a wage line for today."
         eid = db.run(
             "INSERT INTO entries (contractor_id, worker_id, day, wage, advance, deduction, "
-            "paid_today, flag, transcript, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "paid_today, flag, transcript, created_at, draft_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (contractor_id, row["worker_id"], day, row["wage"], row["advance"], row["deduction"],
-             row["paid_today"], row["flag"], transcript, db.iso()))
+             row["paid_today"], row["flag"], transcript, db.iso(), row["worker_name"] if not row["worker_id"] else ""))
         db.log(eid, "captured", transcript)
         out.append(get_entry(eid))
     return out
@@ -111,6 +114,24 @@ def _validate_worker(e: dict, worker_id: int | None) -> None:
         raise RuleError(f"{worker['name']} already has a wage line for this day")
 
 
+def worker_names(e: dict) -> dict[str, str]:
+    return localized_names(e["worker_name"], tuple(json.loads(e.get("worker_aliases") or "[]")))
+
+
+def _confirm_worker_name(name: str) -> int:
+    name = clean_name(name)
+    if not valid_name(name):
+        raise RuleError("Enter a valid worker name", 422)
+    workers = db.workers()
+    for worker in workers:
+        if clean_name(worker["name"]).casefold() == name.casefold():
+            return worker["id"]
+    aliases = [worker for worker in workers if name.casefold() in worker["aliases"]]
+    if len(aliases) == 1:
+        return aliases[0]["id"]
+    return db.run("INSERT INTO workers (name, lang, aliases) VALUES (?,?,?)", (name, script_of(name), "[]"))
+
+
 def edit_entry(entry_id: int, changes: dict) -> dict:
     with db.transaction():
         e = get_entry(entry_id)
@@ -118,13 +139,22 @@ def edit_entry(entry_id: int, changes: dict) -> dict:
             raise RuleError(f"A {e['status']} entry cannot be edited")
         fields = {k: int(v) for k, v in changes.items()
                   if k in MONEY_FIELDS + ("worker_id",) and v is not None}
+        if changes.get("worker_name") is not None:
+            if e["status"] != "draft":
+                raise RuleError("Only draft worker names can be changed", 422)
+            fields["worker_id"] = _confirm_worker_name(changes["worker_name"])
         if not fields:
             return e
         if any(v < 0 for v in fields.values()):
             raise RuleError("Amounts cannot be negative", 422)
-        _validate_worker(e, fields.get("worker_id", e["worker_id"]))
+        worker_id = fields.get("worker_id", e["worker_id"])
+        if worker_id is not None:
+            _validate_worker(e, worker_id)
+        if changes.get("worker_name") is not None and not fields.get("wage", e["wage"]):
+            raise RuleError("Enter the worker's wage before confirming", 422)
         assignments = ", ".join(f"{k} = ?" for k in fields)
-        db.run(f"UPDATE entries SET {assignments}, flag = '' WHERE id = ?", (*fields.values(), entry_id))
+        flag = "" if worker_id is not None else e["flag"]
+        db.run(f"UPDATE entries SET {assignments}, flag = ? WHERE id = ?", (*fields.values(), flag, entry_id))
         db.log(entry_id, "edited", json.dumps(fields))
         return get_entry(entry_id)
 
@@ -163,12 +193,20 @@ def send(entry_ids: list[int]) -> list[dict]:
 # --- what the worker hears ---------------------------------------------------
 
 def line(lang: str, key: str, **values) -> str:
-    return TEMPLATES.get(lang, TEMPLATES["en"])[key].format(**values)
+    return TEMPLATES.get(lang, TEMPLATES["en"])[key].format(**{
+        field: spoken_amount(value, lang) if isinstance(value, int) else value
+        for field, value in values.items()
+    })
 
 
-def question(e: dict) -> str:
-    lang = e["worker_lang"]
-    parts = [line(lang, "q_wage", contractor=e["contractor_name"], wage=e["wage"])]
+def readback(entries: list[dict], lang: str) -> str:
+    return " ".join(line(lang, "readback", name=worker_names(e)[lang], wage=e["wage"]) for e in entries)
+
+
+def question(e: dict, lang: str | None = None) -> str:
+    lang = lang or e["worker_lang"]
+    parts = [line(lang, "q_wage", name=worker_names(e)[lang],
+                  contractor=localized_name(e["contractor_name"] or "", lang), wage=e["wage"])]
     if e["advance"]:
         parts.append(line(lang, "q_advance", advance=e["advance"]))
     if e["deduction"]:
@@ -179,13 +217,13 @@ def question(e: dict) -> str:
     return " ".join(parts)
 
 
-def prompt_for(e: dict) -> str:
-    lang = e["worker_lang"]
+def prompt_for(e: dict, lang: str | None = None) -> str:
+    lang = lang or e["worker_lang"]
     if e["stage"] == "consent":
-        return line(lang, "consent", name=e["worker_name"])
+        return line(lang, "consent", name=worker_names(e)[lang])
     if e["stage"] == "sayback":
         return line(lang, "sayback")
-    return question(e)
+    return question(e, lang)
 
 
 def entry_by_token(token: str) -> dict:
@@ -204,10 +242,10 @@ def balance(worker_id: int) -> int:
     return int(row["b"]) if row else 0
 
 
-def reply(token: str, text: str) -> dict:
+def reply(token: str, text: str, lang: str | None = None) -> dict:
     """One spoken reply from the worker. Returns what to say next."""
     e = entry_by_token(token)
-    lang = e["worker_lang"]
+    lang = lang or e["worker_lang"]
     text = redact(text).strip()
 
     def result(say: str, done: bool, intent: str) -> dict:
@@ -223,7 +261,7 @@ def reply(token: str, text: str) -> dict:
 
     if intent.kind == "balance":
         owed = line(lang, "balance", balance=balance(e["worker_id"]))
-        return result(f"{owed} {prompt_for(e)}", False, "balance")
+        return result(f"{owed} {prompt_for(e, lang)}", False, "balance")
 
     if intent.kind in ("unclear", "silence"):
         count = e["unclear_count"] + 1
@@ -231,12 +269,12 @@ def reply(token: str, text: str) -> dict:
         if count >= MAX_UNCLEAR:
             move(e, "needs_follow_up", "no clear answer")
             return result(line(lang, "follow_up"), True, intent.kind)
-        return result(f"{line(lang, 'repeat')} {prompt_for(e)}", False, intent.kind)
+        return result(f"{line(lang, 'repeat')} {prompt_for(e, lang)}", False, intent.kind)
 
     if e["stage"] == "consent":
         if intent.kind == "yes":
             db.run("UPDATE entries SET stage='question', unclear_count=0 WHERE id=?", (e["id"],))
-            return result(question(e), False, "yes")
+            return result(question(e, lang), False, "yes")
         count = e["cannot_talk_count"] + 1
         db.run("UPDATE entries SET cannot_talk_count = ? WHERE id = ?", (count, e["id"]))
         if count >= MAX_CANNOT_TALK:
@@ -245,7 +283,8 @@ def reply(token: str, text: str) -> dict:
         return result(line(lang, "cannot_talk"), True, "cannot_talk")
 
     if intent.kind in ("no", "corrected_amount"):
-        return result(_dispute(e, intent.amount, text), True, intent.kind)
+        _dispute(e, intent.amount, text)
+        return result(line(lang, "disputed"), True, intent.kind)
 
     # A clear yes.
     if e["stage"] == "question" and e["wage"] > setting("SAYBACK_LIMIT", 1000):
@@ -261,14 +300,13 @@ def reply(token: str, text: str) -> dict:
         return result(f"{line(lang, 'repeat')} {line(lang, 'sayback')}", False, "unclear")
 
     seal(e, text)
-    return result(line(lang, "sealed", wage=e["wage"]), True, "yes")
+    return result(line(lang, "sealed", name=worker_names(e)[lang], wage=e["wage"]), True, "yes")
 
 
-def _dispute(e: dict, amount: int | None, text: str) -> str:
+def _dispute(e: dict, amount: int | None, text: str) -> None:
     move(e, "disputed", text)
     db.run("INSERT INTO disputes (entry_id, claimed_amount, reply_transcript, created_at) "
            "VALUES (?,?,?,?)", (e["id"], amount, text, db.iso()))
-    return line(e["worker_lang"], "disputed")
 
 
 # --- sealing -----------------------------------------------------------------
@@ -322,14 +360,18 @@ def dashboard() -> dict:
         for row in db.q("SELECT status, COUNT(*) AS n FROM entries WHERE contractor_id = ? "
                         "AND status != 'draft' GROUP BY status", (c["id"],)):
             counts[row["status"]] = row["n"]
-        contractors.append({**c, "counts": counts})
+        contractors.append({**c, "names": localized_names(c["name"]), "counts": counts})
     disputes = db.q("""SELECT d.*, e.wage, e.advance, e.deduction, e.paid_today, e.day,
                               e.transcript, e.status AS entry_status,
-                              w.name AS worker_name, c.name AS contractor_name
+                              w.name AS worker_name, w.aliases AS worker_aliases, c.name AS contractor_name
                        FROM disputes d JOIN entries e ON e.id = d.entry_id
                        JOIN workers w ON w.id = e.worker_id
                        JOIN contractors c ON c.id = e.contractor_id
                        ORDER BY d.id DESC""")
+    for dispute in disputes:
+        dispute["worker_names"] = worker_names(dispute)
+        dispute["contractor_names"] = localized_names(dispute["contractor_name"])
+        del dispute["worker_aliases"]
     return {"contractors": contractors, "disputes": disputes}
 
 
