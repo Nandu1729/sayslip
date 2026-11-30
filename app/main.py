@@ -119,7 +119,9 @@ def status():
     return {"speech": speech.status(),
             "sayback_limit": service.setting("SAYBACK_LIMIT", 1000),
             "escalation_hours": service.setting("ESCALATION_HOURS", 48),
-            "workers": [{"id": w["id"], "name": w["name"], "lang": w["lang"]} for w in db.workers()],
+            "demo_roster": db.demo_roster(),
+            "workers": [{"id": w["id"], "name": w["name"], "lang": w["lang"],
+                         "names": localized_names(w["name"], tuple(w["aliases"]))} for w in db.selectable_workers()],
             "contractors": [{**c, "names": localized_names(c["name"])}
                             for c in db.q("SELECT * FROM contractors ORDER BY id")]}
 
@@ -127,7 +129,8 @@ def status():
 @app.post("/api/capture")
 def capture(body: CaptureIn):
     captured = service.capture(body.text, body.contractor_id)
-    described = [e for e in captured if e["worker_name"] and e["wage"]]
+    described = [e for e in captured if e["worker_name"] and e["wage"]
+                 and (e["worker_id"] or not db.demo_roster())]
     return {"transcript": service.redact(body.text), "rows": [_public(e) for e in captured],
             "prompts": _prompts(described)}
 
@@ -148,7 +151,9 @@ def entries(contractor_id: int = 1):
 @app.patch("/api/entries/{entry_id}")
 def edit(entry_id: int, body: EditIn):
     e = service.edit_entry(entry_id, body.model_dump())
-    return {**_public(e), **({"prompts": _prompts([e])} if body.worker_name is not None else {})}
+    if body.worker_name is not None or body.worker_id is not None:
+        return {**_public(e), "prompts": _prompts([e])}
+    return _public(e)
 
 
 @app.delete("/api/entries/{entry_id}")

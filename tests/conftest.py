@@ -1,4 +1,3 @@
-import json
 import os
 import sys
 from pathlib import Path
@@ -16,13 +15,10 @@ from app import db, local_speech  # noqa: E402
 @pytest.fixture(autouse=True)
 def fresh_db(monkeypatch):
     db.close()
+    monkeypatch.setenv("DEMO_ROSTER_ONLY", "0")
     monkeypatch.setattr(db, "now", db.now)
     monkeypatch.setattr(local_speech, "can_transcribe", lambda: False)
-    db.conn()
-    seed = Path(__file__).resolve().parent.parent / "samples" / "workers.json"
-    for worker_id, name, lang, aliases in json.loads(seed.read_text(encoding="utf-8")):
-        db.run("INSERT INTO workers (id,name,lang,aliases) VALUES (?,?,?,?)",
-               (worker_id, name, lang, json.dumps(aliases, ensure_ascii=False)))
+    db.seed_demo_workers(db.conn())
     yield
     db.close()
 

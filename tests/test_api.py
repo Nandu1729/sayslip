@@ -164,6 +164,27 @@ def test_older_database_keeps_workers_and_wage_rows(client, monkeypatch, tmp_pat
     assert new[0]["worker_name"] == "Nikki" and new[0]["worker_id"] is None
 
 
+def test_prototype_uses_only_demo_names_and_preserves_older_workers(client, monkeypatch, tmp_path):
+    db.close()
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "prototype.db"))
+    db.run("INSERT INTO workers (name, lang, aliases) VALUES ('Kavya', 'en', '[]')")
+    db.close()
+    monkeypatch.setenv("DEMO_ROSTER_ONLY", "1")
+
+    status_data = client.get("/api/status").json()
+    assert status_data["demo_roster"] is True
+    assert [w["name"] for w in status_data["workers"]] == ["Lakshmi", "Ramesh", "Saraswati", "Imran", "Mary"]
+    assert db.one("SELECT name FROM workers WHERE id=1")["name"] == "Kavya"
+    [draft] = client.post("/api/capture", json={"text": "Kavya six hundred advance वन्द रूपये लु"}).json()["rows"]
+    assert draft["worker_id"] is None and (draft["wage"], draft["advance"]) == (600, 100)
+    path = f"/api/entries/{draft['id']}"
+    assert client.patch(path, json={"worker_name": "Kavya"}).status_code == 422
+    assert client.patch(path, json={"worker_id": 1}).status_code == 422
+    assigned = client.patch(path, json={"worker_id": status_data["workers"][0]["id"]}).json()
+    assert assigned["worker_name"] == "Lakshmi" and assigned["flag"] == ""
+    assert client.post("/api/entries/send", json={"ids": [draft["id"]]}).status_code == 200
+
+
 def test_errors_are_plain_messages(client):
     assert client.get("/api/confirm/nope").status_code == 404
     assert client.post("/api/capture", json={"text": "  "}).status_code == 422
@@ -180,6 +201,7 @@ def test_server_speech_says_key_not_set(client, monkeypatch):
 
 def test_sarvam_distinguishes_mixed_capture_from_call_language(client, monkeypatch):
     monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    monkeypatch.setenv("DEMO_ROSTER_ONLY", "1")
     original_client = speech.httpx.AsyncClient
     requests = []
 
@@ -199,6 +221,8 @@ def test_sarvam_distinguishes_mixed_capture_from_call_language(client, monkeypat
         assert result.json() == {"transcript": "पाँच सौ"}
     assert b"\r\n\r\ncodemix\r\n" in requests[0] and b"\r\n\r\nunknown\r\n" in requests[0]
     assert b"\r\n\r\ntranscribe\r\n" in requests[1] and b"\r\n\r\nhi-IN\r\n" in requests[1]
+    assert b'name="keyterms"' in requests[0] and "लक्ष्मी".encode() in requests[0]
+    assert b'name="keyterms"' not in requests[1]
     result = client.post("/api/tts", json={"text": "ఐదు వందలు", "lang": "te"})
     assert result.content == b"mp3" and json.loads(requests[2])["language_code"] == "te-IN"
 

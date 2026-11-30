@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 
 import httpx
 
-from . import local_speech
+from . import db, local_speech
 
 LANG_CODES = {"te": "te-IN", "hi": "hi-IN", "en": "en-IN"}
 SARVAM_URL = "https://api.sarvam.ai"
@@ -52,13 +53,17 @@ async def transcribe(audio: bytes, filename: str, lang: str) -> str:
     if status()["active"] == "local":
         return await local_speech.transcribe(audio, lang)
     code = LANG_CODES.get(lang, "unknown")
+    data = {"model": "saaras:v4", "mode": "codemix" if code == "unknown" else "transcribe",
+            "language_code": code}
+    if lang == "auto" and db.demo_roster():
+        names = [alias for _, name, _, aliases in db.DEMO_WORKERS for alias in [name, *aliases]]
+        data["keyterms"] = json.dumps(list(dict.fromkeys(names))[:50], ensure_ascii=False)
     async with httpx.AsyncClient(timeout=30) as client:
         r = await client.post(
             f"{SARVAM_URL}/speech-to-text",
             headers={"api-subscription-key": _key()},
             files={"file": (filename or "audio.webm", audio)},
-            data={"model": "saaras:v4", "mode": "codemix" if code == "unknown" else "transcribe",
-                  "language_code": code})
+            data=data)
     r.raise_for_status()
     return r.json().get("transcript", "")
 

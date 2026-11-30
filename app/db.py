@@ -55,6 +55,12 @@ CREATE TRIGGER IF NOT EXISTS seals_no_delete BEFORE DELETE ON seals
 
 CONTRACTORS = [(1, "Raju Mestri", "Sri Sai Residency, Hyderabad"),
                (2, "Salim Thekedar", "Sri Sai Residency, Hyderabad")]
+DEMO_WORKERS = json.loads((Path(__file__).resolve().parent.parent / "config" / "demo-workers.json").read_text("utf-8"))
+DEMO_NAMES = frozenset(name.casefold() for _, name, _, _ in DEMO_WORKERS)
+
+
+def demo_roster() -> bool:
+    return os.environ.get("DEMO_ROSTER_ONLY", "1") != "0"
 
 
 def db_path() -> str:
@@ -122,9 +128,26 @@ def log(entry_id: int | None, event: str, detail: str = "") -> None:
 
 
 def seed(connection: sqlite3.Connection) -> None:
-    """Load the demo contractors. Worker names come from confirmed drafts."""
+    """Load the prototype roster without reassigning existing worker IDs."""
     for row in CONTRACTORS:
         connection.execute("INSERT OR IGNORE INTO contractors (id, name, site) VALUES (?,?,?)", row)
+    if demo_roster():
+        seed_demo_workers(connection)
+
+
+def seed_demo_workers(connection: sqlite3.Connection) -> None:
+    for _, name, lang, aliases in DEMO_WORKERS:
+        worker = connection.execute("SELECT id, aliases FROM workers WHERE name = ? COLLATE NOCASE ORDER BY id LIMIT 1",
+                                    (name,)).fetchone()
+        if worker is None:
+            connection.execute("INSERT INTO workers (name, lang, aliases) VALUES (?,?,?)",
+                               (name, lang, json.dumps(aliases, ensure_ascii=False)))
+        else:
+            current = json.loads(worker[1])
+            merged = list(dict.fromkeys([*current, *aliases]))
+            if merged != current:
+                connection.execute("UPDATE workers SET aliases = ? WHERE id = ?",
+                                   (json.dumps(merged, ensure_ascii=False), worker[0]))
 
 
 def reset() -> None:
@@ -142,3 +165,7 @@ def workers() -> list[dict]:
         w["aliases"] = [unicodedata.normalize("NFC", a).casefold() for a in json.loads(w["aliases"])]
         out.append(w)
     return out
+
+
+def selectable_workers() -> list[dict]:
+    return [worker for worker in workers() if not demo_roster() or worker["name"].casefold() in DEMO_NAMES]

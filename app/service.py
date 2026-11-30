@@ -86,7 +86,7 @@ def capture(transcript: str, contractor_id: int, day: str | None = None) -> list
         raise RuleError("Nothing was heard. Hold the button and speak.", 422)
     day = day or db.now().date().isoformat()
     out = []
-    for row in extract_rows(transcript, db.workers()):
+    for row in extract_rows(transcript, db.selectable_workers()):
         if row["worker_id"]:
             # Saying a worker's line again replaces her unsent draft for the day.
             db.run("DELETE FROM entries WHERE worker_id=? AND day=? AND contractor_id=? "
@@ -109,6 +109,9 @@ def _validate_worker(e: dict, worker_id: int | None) -> None:
     worker = db.one("SELECT name FROM workers WHERE id = ?", (worker_id,))
     if worker is None:
         raise RuleError("Pick an existing worker", 422)
+    if (db.demo_roster() and (e["status"] == "draft" or worker_id != e["worker_id"])
+            and worker["name"].casefold() not in db.DEMO_NAMES):
+        raise RuleError("Choose a demo worker", 422)
     if db.one("SELECT id FROM entries WHERE worker_id=? AND day=? AND contractor_id=? "
               "AND status!='draft' AND id!=?", (worker_id, e["day"], e["contractor_id"], e["id"])):
         raise RuleError(f"{worker['name']} already has a wage line for this day")
@@ -122,13 +125,15 @@ def _confirm_worker_name(name: str) -> int:
     name = clean_name(name)
     if not valid_name(name):
         raise RuleError("Enter a valid worker name", 422)
-    workers = db.workers()
+    workers = db.selectable_workers()
     for worker in workers:
         if clean_name(worker["name"]).casefold() == name.casefold():
             return worker["id"]
     aliases = [worker for worker in workers if name.casefold() in worker["aliases"]]
     if len(aliases) == 1:
         return aliases[0]["id"]
+    if db.demo_roster():
+        raise RuleError("Choose a demo worker", 422)
     return db.run("INSERT INTO workers (name, lang, aliases) VALUES (?,?,?)", (name, script_of(name), "[]"))
 
 
@@ -150,7 +155,7 @@ def edit_entry(entry_id: int, changes: dict) -> dict:
         worker_id = fields.get("worker_id", e["worker_id"])
         if worker_id is not None:
             _validate_worker(e, worker_id)
-        if changes.get("worker_name") is not None and not fields.get("wage", e["wage"]):
+        if (changes.get("worker_name") is not None or changes.get("worker_id") is not None) and not fields.get("wage", e["wage"]):
             raise RuleError("Enter the worker's wage before confirming", 422)
         assignments = ", ".join(f"{k} = ?" for k in fields)
         flag = "" if worker_id is not None else e["flag"]

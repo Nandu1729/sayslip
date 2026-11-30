@@ -16,6 +16,7 @@
   <div class="card" style="text-align:center">
     <h1 style="font-size:22px" data-i18n="sayWages">Say today’s wages</h1>
     <p class="muted small" id="example" style="margin:6px 0 12px"></p>
+    <p class="muted small" id="demoWorkers"></p>
     <button id="mic" class="mic"></button>
     <div id="micHint" class="muted small"></div>
     <div id="speechMode" class="muted small"></div>
@@ -41,15 +42,17 @@ const $ = (id) => document.getElementById(id);
 const mic = $("mic");
 const lists = $("lists");
 const phrase = (key, values) => esc(t(key, values));
-let session, contractors = [], entries = [], contractor = 1;
+let session, contractors = [], workers = [], demoRoster = false, entries = [], contractor = 1;
 const nameEdits = new Map();
-let ready = false, serverSpeech = false, micAvailable = true, heard = {}, heardKey = "";
+let ready = false, serverSpeech = false, micAvailable = true, processing = false, heard = {}, heardKey = "";
 let lastJson;
 mic.innerHTML = MIC_SVG + "<span></span>";
 
 function renderCapture() {
   const lang = getLanguage();
   $("example").textContent = `${t("example")} “${samples[lang][0]}”`;
+  $("demoWorkers").textContent = demoRoster
+    ? t("demoWorkers", { names: workers.map((w) => displayName(w.names, w.name)).join(", ") }) : "";
   $("samples").replaceChildren(...samples[lang].map((sample) => {
     const button = document.createElement("button");
     button.className = "chip sample";
@@ -64,10 +67,11 @@ function renderCapture() {
 }
 
 function renderMic() {
-  const label = t(session ? "finish" : "speak");
+  const label = t(processing ? "transcribing" : session ? "finish" : "speak");
   mic.lastChild.textContent = label;
   mic.setAttribute("aria-label", label);
-  mic.classList.toggle("live", !!session);
+  mic.classList.toggle("live", !!session && !processing);
+  mic.setAttribute("aria-busy", String(processing));
   $("micHint").textContent = t(micAvailable ? "micHint" : V.micProblem || "micError");
   $("speechMode").textContent = ready && !serverSpeech ? t("browserMicLimit") : "";
   const text = heard[getLanguage()] || (heardKey ? t(heardKey) : "");
@@ -119,11 +123,16 @@ function microphoneProblem() {
   showHeard({}, V.micProblem || "micError");
 }
 
+function startProcessing() {
+  processing = true;
+  mic.disabled = true;
+  showHeard({}, "transcribing");
+}
+
 mic.onclick = async () => {
   if (!ready) return;
   if (session) {
-    mic.disabled = true;
-    showHeard({}, "thinking");
+    startProcessing();
     await session.stop();
     return;
   }
@@ -133,7 +142,7 @@ mic.onclick = async () => {
   try {
     session = await listen(serverSpeech ? "auto" : getLanguage(), {
       continuous: true, maxMs: 25000,
-      onProcessing: () => { mic.disabled = true; showHeard({}, "thinking"); },
+      onProcessing: startProcessing,
     });
     mic.disabled = false;
     renderMic();
@@ -145,6 +154,7 @@ mic.onclick = async () => {
   } catch { microphoneProblem(); }
   finally {
     session = null;
+    processing = false;
     mic.disabled = $("who").disabled = false;
     renderMic();
   }
@@ -160,10 +170,13 @@ const parts = (e) => [[e.advance, "advance"], [e.deduction, "deduction"], [e.pai
 
 const workerName = (e) => displayName(e.worker_names, e.worker_name);
 function editable(e) {
-  const pick = e.status === "draft"
-    ? `<div><label class="small muted" for="name${e.id}">${phrase("workerName")}</label>
-       <input type="text" id="name${e.id}" data-name="${e.id}" maxlength="120"
-         value="${esc(nameEdits.get(e.id) ?? workerName(e))}" placeholder="${phrase("enterName")}"></div>`
+  const selected = Number(nameEdits.get(e.id) ?? e.worker_id);
+  const options = demoRoster ? workers.map((w) => `<option value="${w.id}" ${w.id === selected ? "selected" : ""}>${esc(displayName(w.names, w.name))}</option>`).join("") : "";
+  const nameInput = demoRoster
+    ? `<select id="name${e.id}" data-name="${e.id}"><option value="">${phrase("chooseDemoWorker")}</option>${options}</select>`
+    : `<input id="name${e.id}" type="text" data-name="${e.id}" maxlength="120"
+         value="${esc(nameEdits.get(e.id) ?? workerName(e))}" placeholder="${phrase("enterName")}">`;
+  const pick = e.status === "draft" ? `<div><label class="small muted" for="name${e.id}">${phrase("workerName")}</label>${nameInput}</div>`
     : `<div class="name">${esc(workerName(e))}</div>`;
   const field = (f, label) => `<div><label for="${f}${e.id}">${phrase(label)} ₹</label><input id="${f}${e.id}" type="number" inputmode="numeric" min="0" data-id="${e.id}" data-f="${f}" value="${e[f]}"></div>`;
   return `<div class="card entry">${pick}
@@ -188,7 +201,8 @@ function renderRows() {
   const by = (...statuses) => entries.filter((e) => statuses.includes(e.status));
   const drafts = by("draft").reverse();
   const fix = by("disputed", "escalated", "needs_follow_up");
-  const blocked = drafts.some((e) => e.flag || !e.worker_id || !e.wage || nameEdits.has(e.id));
+  const blocked = drafts.some((e) => e.flag || !e.worker_id || !e.wage || nameEdits.has(e.id)
+    || (demoRoster && !workers.some((w) => w.id === e.worker_id)));
   const section = (rows, label, card) => rows.length
     ? `<h2 class="section-title">${phrase(label)} (${count(rows.length)})</h2>${rows.map(card).join("")}` : "";
   lists.innerHTML = section(fix, "disputed", editable) + section(drafts, "review", editable)
@@ -245,7 +259,9 @@ lists.addEventListener("click", (event) => {
     const id = +d.confirm;
     const entry = entries.find((row) => row.id === id);
     const worker_name = nameEdits.get(id) ?? entry.worker_name ?? "";
-    const out = await edit(id, { worker_name, wage: +$(`wage${id}`).value });
+    const worker_id = +$(`name${id}`).value;
+    if (demoRoster && !worker_id) throw new Error("Choose a demo worker");
+    const out = await edit(id, { ...(demoRoster ? { worker_id } : { worker_name }), wage: +$(`wage${id}`).value });
     nameEdits.delete(id);
     announce(out.prompts);
   });
@@ -263,6 +279,8 @@ renderCapture();
 try {
   const settings = await status();
   contractors = settings.contractors;
+  workers = settings.workers;
+  demoRoster = settings.demo_roster;
   contractor = contractors[0].id;
   serverSpeech = ["sarvam", "local"].includes(settings.speech.active);
   micAvailable = V.secure && await canListen(serverSpeech ? "auto" : getLanguage());

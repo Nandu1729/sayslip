@@ -24,7 +24,7 @@ Allow the microphone in Chrome (desktop or Android). Docker Compose bundles the 
 ### Try the loop in one minute
 
 1. Open **Contractor**. Tap the microphone and say a wage sentence, or tap a sample.
-2. Review the draft names and amounts. Tap **Confirm name and wage** for each new worker, then **Send wage calls** and **Open Lakshmi's phone**.
+2. Review the draft names and amounts. Choose a demo worker if the name was unclear, tap **Confirm name and wage**, then **Send wage calls** and **Open Lakshmi's phone**.
 3. Tap **Answer** and choose **తెలుగు**. Say "avunu" (yes) twice: once to say you can talk freely, once to confirm. The line is sealed.
 4. On Ramesh's phone, choose **हिन्दी** and say "nahi, aath sau" after consent. The dispute appears for the contractor and the builder.
 5. Open **Builder** and tap **Verify all seals**.
@@ -38,7 +38,7 @@ To use two real phones, the app must be served over HTTPS (browsers only allow t
 | Only a clear yes seals. Silence, noise, mixed answers and errors never do. | `app/intents.py`, `app/service.py`, proved by `tests/test_intents.py` over 30 replies |
 | Above ₹1,000 the worker must say the amount herself. "Yes" is not enough. | `service.reply`, `SAYBACK_LIMIT` |
 | Every amount in a row was actually spoken. Nothing is generated. | `app/extraction.py` is rule based, with no language model in the money path |
-| New names and odd amounts require review before sending. | `app/extraction.py`, `service.edit_entry`, `service.send` |
+| Unclear names and amounts require review before sending. | `app/extraction.py`, `service.edit_entry`, `service.send` |
 | Sealed records are append-only and hash-chained (SHA-256). | `service.seal`, database triggers in `app/db.py`, `service.verify` |
 | ID numbers, OTPs and account numbers said aloud are never stored. | `service.redact` |
 | Amounts are shown to the worker only after she says she can talk freely. | `web/worker.html` |
@@ -47,7 +47,7 @@ To use two real phones, the app must be served over HTTPS (browsers only allow t
 
 The top-right selector controls the page, name script and readback language. Docker Compose uses the bundled Dragonfly recognizer for the contractor's Hindi, Telugu, English and mixed-language recordings when no Sarvam key is set. If the app is run in browser-only mode, the microphone follows the page language and the typed entry accepts mixed sentences.
 
-New names are editable on the draft. Confirm the spelling and the wage before sending. SaySlip stores the confirmed name and transliterates it for display and playback. A Latin spelling can have several pronunciations, so enter the spelling in Hindi or Telugu if the automatic rendering is off.
+The prototype uses five demo names. The contractor can say a name in any supported language or choose it on the draft. SaySlip displays and reads names in the selected language. If an adjustment was spoken but its amount was unclear, check the amount before sending.
 
 The worker chooses Hindi, Telugu or English after answering each call, including when a corrected wage is sent again. The selected language controls the written prompts, audio and microphone. The server synthesizes each complete Hindi prompt as an audio file using eSpeak NG in Docker or the installed Lekha voice on macOS. The call waits for playback to finish before listening. Tap **फिर सुनें** to replay the prompt.
 
@@ -63,6 +63,7 @@ All optional. See `.env.example`.
 |---|---|---|
 | `SPEECH_PROVIDER` | `auto` | Uses Sarvam with a key, then the available local recognizer, then browser speech. Set `browser`, `local`, or `sarvam` to choose explicitly. |
 | `SARVAM_API_KEY` | not set | Enables Sarvam for speech recognition and playback where configured. |
+| `DEMO_ROSTER_ONLY` | `1` | Limit new wage drafts to the demo roster. Set `0` to allow free-form names. |
 | `WHISPER_MODEL_PATH` | Docker model or `data/speech/dragonfly.bin` | Overrides the offline model path. Docker Compose supplies both the model and `whisper-cli`. A native install can put both in `data/speech/` and use FFmpeg from `PATH`. |
 | `SAYBACK_LIMIT` | `1000` | Wages above this must be said back by the worker. |
 | `ESCALATION_HOURS` | `48` | Unfixed disputes older than this go to the builder. |
@@ -112,7 +113,7 @@ docs/               pitch deck and demo script
 
 ## Limits of this prototype
 
-- One demo site with two contractors. The worker list starts empty and grows as names are confirmed. There is no login; worker links are private random tokens.
+- One demo site with two contractors and five selectable demo workers. There is no login; worker links are private random tokens.
 - The lightweight Docker image used by the Render blueprint omits the offline model. Set a Sarvam key for mixed-language audio on that deployment.
 
 Offline recognition uses [Dragonfly](https://huggingface.co/balasriharsha/dragonfly), a fine-tuned Whisper model, through [whisper.cpp](https://github.com/ggml-org/whisper.cpp). Its model card credits the training and evaluation datasets and documents language-specific limitations.

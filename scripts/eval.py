@@ -32,10 +32,7 @@ def load(name: str) -> list[dict]:
 
 
 def main() -> int:
-    seed = Path(__file__).resolve().parent.parent / "samples" / "workers.json"
-    for worker_id, name, lang, aliases in json.loads(seed.read_text(encoding="utf-8")):
-        db.run("INSERT OR IGNORE INTO workers (id,name,lang,aliases) VALUES (?,?,?,?)",
-               (worker_id, name, lang, json.dumps(aliases, ensure_ascii=False)))
+    db.seed_demo_workers(db.conn())
     workers = db.workers()
     failures: list[str] = []
 

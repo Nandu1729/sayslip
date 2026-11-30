@@ -56,6 +56,21 @@ def test_exact_names_take_priority_over_particles_and_similar_names():
     assert rows("Mary Jane 700")[0]["worker_name"] == "Mary Jane"
 
 
+def test_mixed_microphone_spellings_keep_demo_names_and_adjustments():
+    heard = "lakshmiko six hundred. advance वन्द रूपये लु. रामेश जी को सात सौ रुपये. సరస్వతికి ఎనిమిది వందలు రూపాయలు."
+    assert [(r["worker_name"], r["wage"], r["advance"], r["flag"]) for r in rows(heard)] == [
+        ("Lakshmi", 600, 100, ""), ("Ramesh", 700, 0, ""), ("Saraswati", 800, 0, ""),
+    ]
+    [mixed] = rows("రమేష్కో ఏడు వందలు రూపాయలు. deduction fifty.")
+    assert (mixed["worker_name"], mixed["wage"], mixed["deduction"]) == ("Ramesh", 700, 50)
+
+
+def test_unread_adjustment_is_flagged_for_review():
+    [row] = rows("Lakshmi six hundred. advance unclear.")
+    assert row["wage"] == 600 and row["advance"] == 0
+    assert "Check the amount" in row["flag"]
+
+
 def test_missing_wage_is_flagged():
     assert rows("Lakshmi ki advance 100")[0]["flag"] or rows("Lakshmi")[0]["flag"]
     assert rows("Lakshmi")[0]["flag"]

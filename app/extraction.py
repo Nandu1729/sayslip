@@ -31,13 +31,13 @@ _POSTFIX = {"diya", "diye", "दिया", "दिए", "दिये", "ichanu
             "ఇచ్చాను", "ఇచ్చేశాను", "kata", "kaata", "kate", "काटा", "काटे", "कटे"}
 # Currency words carry no meaning here and get in the way of "200 rupaye advance".
 _CURRENCY = {"rupees", "rupee", "rupaye", "rupay", "rupaya", "rupiya", "rupayalu", "rupayala", "rs",
-             "रुपये", "रुपए", "रुपया", "रुपय", "రూపాయలు", "రూపాయల", "రూపాయి"}
+             "रुपये", "रूपये", "रुपए", "रुपया", "रुपय", "रूपयालू", "రూపాయలు", "రూపాయల", "రూపాయి"}
 _JOIN = {"and", "aur", "और", "మరియు", "inka"}
 _BOTH = {"each", "both", "dono", "donon", "दोनों", "iddariki", "ఇద్దరికీ", "ఇద్దరికి", "sabko", "all"}
 _NONE = {"no", "nahi", "nahin", "नहीं", "ledu", "లేదు", "without", "bina"}
 
 # Case endings stuck to a name: Lakshmiki, లక్ష్మికి, Rameshko.
-_SUFFIXES = ("ki", "ku", "ko", "kee", "కి", "కు", "కీ", "ని", "को")
+_SUFFIXES = ("ki", "ku", "ko", "kee", "కి", "కు", "కీ", "కో", "ని", "को")
 _NAME_CUES = _JOIN | _BOTH | set(_SUFFIXES) | {
     "ka", "ke", "for", "gets", "got", "receives", "received", "earns", "को", "का", "की", "के", "s",
 }
@@ -47,6 +47,7 @@ _NAME_FILLER = _CURRENCY | _NONE | _NAME_CUES | set(_FIELD_OF) | {
     "please", "then", "also", "after", "before", "a", "bit", "put", "just", "about", "only",
     "removed", "number", "usme", "mein", "mai", "me", "se", "de", "aaj", "hai", "tha", "din",
     "kuda", "eeroju", "ki", "उसे", "में", "से", "आज", "है", "दिन", "केवल", "దీని", "కూడా", "ఈరోజు", "ఈ", "రోజు",
+    "garu", "जी", "గారు",
 }
 
 MIN_WAGE, MAX_WAGE = 100, 5000
@@ -135,6 +136,7 @@ def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict
             if pick:
                 taken[pick[0]] = "wage"
     wage_named = "wage" in taken.values()
+    missing_adjustment = False
 
     # 2. Advance, deduction and cash-paid words claim a number near them.
     for i, t in enumerate(toks):
@@ -164,6 +166,9 @@ def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict
             pick = usable_before[-1] if usable_before else None
         if pick is not None:
             taken[pick] = field
+        elif t.text not in _POSTFIX and not any(
+                nearby.value == 0 for nearby in toks[max(0, i - 1):i + 2]):
+            missing_adjustment = True
 
     for idx, field in taken.items():
         row[field] += toks[idx].value or 0
@@ -181,6 +186,8 @@ def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict
         row["flag"] = f"₹{row['wage']} looks unusual for a day's wage. Check it."
     elif row["advance"] + row["deduction"] + row["paid_today"] > row["wage"] and not row["flag"]:
         row["flag"] = "Advance, deduction and cash add up to more than the wage."
+    elif missing_adjustment and not row["flag"]:
+        row["flag"] = "Check the amount for the advance, deduction or cash paid."
     if worker is None and not row["flag"]:
         row["flag"] = "Confirm the worker's name and wage."
     return row

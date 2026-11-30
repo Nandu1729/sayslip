@@ -8,6 +8,7 @@ import tempfile
 import threading
 import wave
 from array import array
+from math import ceil
 from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
@@ -101,7 +102,12 @@ def _transcript(audio: bytes, lang: str) -> str:
         decoder = recognizer()
         if not decoder:
             raise SpeechUnavailable()
-        command = [decoder, "-m", str(model_path()), "-l", lang, "-nt", "-nf", "-bs", "1", "-bo", "1", "-ng", "-otxt"]
+        # The encoder normally processes a padded 30 seconds for each phrase.
+        # Size it to the longest phrase with room for context around the speech.
+        longest = max(end - start for start, end in zip(cuts, cuts[1:]))
+        context = min(1500, max(512, ceil(longest / (_SAMPLE_RATE / 50)) + 64))
+        command = [decoder, "-m", str(model_path()), "-l", lang, "-nt", "-nf", "-bs", "1", "-bo", "1",
+                   "-ac", str(context), "-t", str(min(6, os.cpu_count() or 1)), "-otxt"]
         outputs = []
         for index, (start, end) in enumerate(zip(cuts, cuts[1:])):
             take = Path(directory, f"phrase-{index}")
@@ -111,7 +117,7 @@ def _transcript(audio: bytes, lang: str) -> str:
             command.extend(("-f", str(take.with_suffix(".wav")), "-of", str(take)))
             outputs.append(take.with_suffix(".txt"))
         _run(command, 90)
-        phrases = (result.read_text(encoding="utf-8").strip() for result in outputs if result.is_file())
+        phrases = (result.read_text(encoding="utf-8", errors="replace").strip() for result in outputs if result.is_file())
         return " ".join(phrase if phrase.endswith((".", "।", "!", "?")) else phrase + "."
                         for phrase in phrases if phrase)
 
