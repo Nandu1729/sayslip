@@ -8,6 +8,7 @@ import tempfile
 import threading
 import wave
 from array import array
+from io import BytesIO
 from math import ceil
 from pathlib import Path
 
@@ -54,6 +55,31 @@ def _run(command: list[str], timeout: int, data: bytes | None = None) -> None:
         raise SpeechUnavailable() from error
 
 
+def _decode_audio(audio: bytes, target: Path) -> None:
+    _run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0",
+          "-map", "0:a:0", "-ac", "1", "-ar", str(_SAMPLE_RATE), "-c:a", "pcm_s16le", str(target)],
+         15, audio)
+
+
+def _split_audio(audio: bytes, seconds: int) -> list[bytes]:
+    with tempfile.TemporaryDirectory(prefix="sayslip-stt-") as directory:
+        sample = Path(directory, "recording.wav")
+        _decode_audio(audio, sample)
+        clips = []
+        with wave.open(str(sample)) as pcm:
+            while frames := pcm.readframes(seconds * _SAMPLE_RATE):
+                clip = BytesIO()
+                with wave.open(clip, "wb") as output:
+                    output.setparams(pcm.getparams())
+                    output.writeframes(frames)
+                clips.append(clip.getvalue())
+        return clips
+
+
+async def split_audio(audio: bytes, seconds: int) -> list[bytes]:
+    return await run_in_threadpool(_split_audio, audio, seconds)
+
+
 def _hindi_audio(text: str) -> bytes:
     text = text.replace("?", "।").replace("？", "।")
     with tempfile.TemporaryDirectory(prefix="sayslip-tts-") as directory:
@@ -89,6 +115,17 @@ def _phrase_boundaries(samples: array) -> list[int]:
             if len(cuts) == 6:
                 break
     return [*cuts, len(samples)]
+
+
+def _trim_long_silence(phrase: array) -> array:
+    first = next((i for i, sample in enumerate(phrase) if abs(sample) > 185), None)
+    if first is None:
+        return phrase
+    trailing = next(i for i, sample in enumerate(reversed(phrase)) if abs(sample) > 185)
+    padding = _SAMPLE_RATE // 4
+    start = first - padding if first >= 2 * _SAMPLE_RATE else 0
+    end = len(phrase) - trailing + padding if trailing >= 2 * _SAMPLE_RATE else len(phrase)
+    return phrase[start:end]
 
 
 def _decode_phrases(decoder: str, lang: str, longest: int, takes: list[Path]) -> list[str]:
@@ -131,9 +168,7 @@ def _retry_missing_amounts(
 def _transcript(audio: bytes, lang: str, *, preview: bool = False) -> str:
     with _RECOGNIZER, tempfile.TemporaryDirectory(prefix="sayslip-stt-") as directory:
         sample = Path(directory, "recording.wav")
-        _run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0",
-              "-map", "0:a:0", "-t", "30", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(sample)],
-             15, audio)
+        _decode_audio(audio, sample)
         with wave.open(str(sample)) as pcm:
             samples = array("h", pcm.readframes(pcm.getnframes()))
         if not any(abs(level) > 64 for level in samples):
@@ -142,13 +177,17 @@ def _transcript(audio: bytes, lang: str, *, preview: bool = False) -> str:
         decoder = recognizer()
         if not decoder:
             raise SpeechUnavailable()
-        longest = max(end - start for start, end in zip(cuts, cuts[1:]))
+        longest = 0
         takes = []
         for index, (start, end) in enumerate(zip(cuts, cuts[1:])):
+            # A cut in the middle of a long pause can leave several seconds of
+            # silence before the next words and confuse language detection.
+            phrase = _trim_long_silence(samples[start:end])
+            longest = max(longest, len(phrase))
             take = Path(directory, f"phrase-{index}.wav")
             with wave.open(str(take), "wb") as pcm:
                 pcm.setparams((1, 2, _SAMPLE_RATE, 0, "NONE", "not compressed"))
-                pcm.writeframes(samples[start:end].tobytes())
+                pcm.writeframes(phrase.tobytes())
             takes.append(take)
         phrases = _decode_phrases(decoder, lang, longest, takes)
         if lang == "auto" and not preview:

@@ -43,6 +43,19 @@ def test_two_amounts_stay_separate():
     assert find_amounts("Lakshmi 600 advance 100") == [600, 100]
 
 
+@pytest.mark.parametrize("separator", [".", ",", ";", "!", "?", "।", "॥"])
+def test_punctuation_separates_amounts(separator):
+    assert find_amounts(f"saat sau{separator} pachaas advance") == [700, 50]
+    assert find_amounts(f"bees{separator} paanch") == [20, 5]
+
+
+def test_only_the_preceding_tens_value_combines_with_a_unit():
+    assert find_amounts("paanch sau das paanch") == [510, 5]
+    assert find_amounts("200 aath") == [200, 8]
+    assert find_amounts("paanch sau bees paanch") == [525]
+    assert find_amounts("twenty and five") == [25]
+
+
 def test_indian_digit_grouping_preserves_the_whole_amount():
     assert find_amounts("1,50,000") == [150000]
     assert find_amounts("१२,३४,५६७") == [1234567]

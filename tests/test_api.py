@@ -1,6 +1,8 @@
 import json
 import sqlite3
+import wave
 from array import array
+from io import BytesIO
 
 import httpx
 import pytest
@@ -148,6 +150,14 @@ def test_local_recognizer_preserves_phrases_between_language_switches():
     assert 68000 <= second <= 72000 and end == len(recording)
 
 
+def test_local_recognizer_strips_long_silence_around_a_phrase():
+    quiet = array("h", [0]) * 48000
+    voice = array("h", [1800]) * 32000
+    padding = array("h", [0]) * 4000
+    assert local_speech._trim_long_silence(quiet + voice + quiet) == padding + voice + padding
+    assert local_speech._trim_long_silence(padding + voice + padding) == padding + voice + padding
+
+
 def test_local_recognizer_retries_wage_phrase_only_when_amount_is_missing(monkeypatch, tmp_path):
     phrases = ["रमेश कोली सब rupees.", "Lakshmi 600 rupees.", "Mary wages", "hello"]
     takes = [tmp_path / f"phrase-{i}.wav" for i in range(len(phrases))]
@@ -282,6 +292,37 @@ def test_sarvam_distinguishes_mixed_capture_from_call_language(client, monkeypat
     assert b'name="keyterms"' not in requests[1]
     result = client.post("/api/tts", json={"text": "ఐదు వందలు", "lang": "te"})
     assert result.content == b"mp3" and json.loads(requests[2])["language_code"] == "te-IN"
+
+
+def test_sarvam_transcribes_full_recording_after_duration_error(client, monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    original_client = speech.httpx.AsyncClient
+    frame_counts = []
+
+    def decode(audio, target):
+        assert audio == b"long recording"
+        with wave.open(str(target), "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            wav.writeframes(b"\x00\x00" * 16000 * 31)
+
+    async def sarvam(request):
+        body = await request.aread()
+        if b"long recording" in body:
+            return httpx.Response(400, json={"message": "Audio duration exceeds the maximum limit of 30 seconds"})
+        assert b'filename="audio.wav"' in body
+        with wave.open(BytesIO(body[body.index(b"RIFF"):]), "rb") as wav:
+            frame_counts.append(wav.getnframes())
+        transcript = "Ramesh 700." if len(frame_counts) == 1 else "Mary 500."
+        return httpx.Response(200, json={"transcript": transcript})
+
+    def fake_client(**kwargs):
+        return original_client(transport=httpx.MockTransport(sarvam), **kwargs)
+
+    monkeypatch.setattr(local_speech, "_decode_audio", decode)
+    monkeypatch.setattr(speech.httpx, "AsyncClient", fake_client)
+    result = client.post("/api/stt", files={"audio": ("test.webm", b"long recording")}, data={"lang": "auto"})
+    assert result.json() == {"transcript": "Ramesh 700. Mary 500."}
+    assert frame_counts == [25 * 16000, 6 * 16000]
 
 
 def test_reset(client):

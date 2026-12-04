@@ -58,14 +58,26 @@ async def transcribe(audio: bytes, filename: str, lang: str, *, preview: bool = 
     if lang == "auto" and db.demo_roster():
         names = [alias for _, name, _, aliases in db.DEMO_WORKERS for alias in [name, *aliases]]
         data["keyterms"] = json.dumps(list(dict.fromkeys(names))[:50], ensure_ascii=False)
+    headers = {"api-subscription-key": _key()}
     async with httpx.AsyncClient(timeout=30) as client:
-        r = await client.post(
-            f"{SARVAM_URL}/speech-to-text",
-            headers={"api-subscription-key": _key()},
-            files={"file": (filename or "audio.webm", audio)},
-            data=data)
-    r.raise_for_status()
-    return r.json().get("transcript", "")
+        async def recognise(clip: bytes, name: str) -> httpx.Response:
+            return await client.post(f"{SARVAM_URL}/speech-to-text", headers=headers,
+                                     files={"file": (name, clip)}, data=data)
+
+        result = await recognise(audio, filename or "audio.webm")
+        if not preview and result.status_code == 400:
+            error = result.text.casefold()
+            if "duration" in error and "30 seconds" in error:
+                # Sarvam's synchronous endpoint caps each clip at 30 seconds.
+                phrases = []
+                for clip in await local_speech.split_audio(audio, 25):
+                    part = await recognise(clip, "audio.wav")
+                    part.raise_for_status()
+                    if phrase := part.json().get("transcript"):
+                        phrases.append(phrase)
+                return " ".join(phrases)
+        result.raise_for_status()
+        return result.json().get("transcript", "")
 
 
 async def speak(text: str, lang: str) -> tuple[bytes, str]:

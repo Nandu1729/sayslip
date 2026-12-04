@@ -24,20 +24,21 @@ export const status = () => (statusPromise ||= api("/api/status").catch((error) 
   statusPromise = null;
   throw error;
 }));
-const recordOnServer = async (lang) => {
+const recordingProvider = async (lang) => {
   const { active } = (await status()).speech;
-  return active === "sarvam" || (active === "local" && lang === "auto");
+  return active === "sarvam" || (active === "local" && lang === "auto") ? active : null;
 };
 
 export const canListen = async (lang) =>
-  (await recordOnServer(lang)) ? !!(navigator.mediaDevices && window.MediaRecorder) : !!SR;
+  (await recordingProvider(lang)) ? !!(navigator.mediaDevices && window.MediaRecorder) : !!SR;
 
 // Start listening. Returns { stop(): Promise<string>, done: Promise<string> }.
 // `continuous` keeps the mic open until stop() (contractor); otherwise it ends
 // by itself after the speaker pauses (worker).
 export async function listen(lang, { onText = () => {}, onProcessing = () => {}, continuous = false, maxMs = 9000 } = {}) {
   if (!secure) throw new Error("micSecure");
-  if (await recordOnServer(lang)) return listenServer(lang, { maxMs, continuous, onText, onProcessing });
+  const provider = await recordingProvider(lang);
+  if (provider) return listenServer(lang, { maxMs, continuous, onText, onProcessing, provider });
   if (!SR) throw new Error("micError");
 
   const rec = new SR();
@@ -73,7 +74,7 @@ export async function listen(lang, { onText = () => {}, onProcessing = () => {},
   return { done, stop: () => { stopped = true; try { rec.stop(); } catch (e) {} return done; } };
 }
 
-async function listenServer(lang, { maxMs, continuous, onText, onProcessing }) {
+async function listenServer(lang, { maxMs, continuous, onText, onProcessing, provider }) {
   // Contractor dictation starts after playback stops. Keep quiet consonants
   // and short mixed-language syllables in the recording.
   const audio = lang === "auto"
@@ -88,6 +89,8 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing }) {
   }
   const chunks = [];
   let finish, preview;
+  // Sarvam's REST previews are cumulative and must stay below its 30-second limit.
+  const previewUntil = provider === "sarvam" ? Date.now() + 25_000 : Infinity;
   const done = new Promise((resolve) => (finish = resolve));
   const release = () => stream.getTracks().forEach((track) => track.stop());
   const recordingForm = () => {
@@ -100,7 +103,7 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing }) {
   rec.ondataavailable = async (event) => {
     if (!event.data.size) return;
     chunks.push(event.data);
-    if (!continuous || rec.state !== "recording" || preview) return;
+    if (!continuous || rec.state !== "recording" || preview || Date.now() >= previewUntil) return;
     const controller = new AbortController();
     preview = controller;
     try {
@@ -134,7 +137,7 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing }) {
   }
   catch (error) { release(); throw error; }
   const stop = () => { if (rec.state !== "inactive") rec.stop(); return done; };
-  const timer = setTimeout(stop, maxMs);
+  const timer = continuous ? null : setTimeout(stop, maxMs);
   done.then(() => clearTimeout(timer));
   return { done, stop };
 }

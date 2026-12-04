@@ -31,10 +31,13 @@ MAX_CANNOT_TALK = 3
 MONEY_FIELDS = ("wage", "advance", "deduction", "paid_today")
 
 _SHORT_CODE = re.compile(r"(\b(?:otp|pin|code)\b(?:\s+is\b)?[\s:=#-]+)\d{4,6}\b", re.I)
-_ACCOUNT_GROUPS = re.compile(
-    r"(\b(?:acct|account)\b(?:\s+(?:number|no\.?))?(?:\s+is\b)?[\s:=#-]+)"
-    r"\d+(?:[ \t-]+\d+)+\b", re.I)
-_LONG_NUMBER = re.compile(r"\b(?=(?:\d[\s-]*){10})\d+(?:[\s-]+\d+)+\b|\b\d{6,}\b")
+_LABELED_ID = re.compile(
+    r"(\b(?:acct|account|aadhaar|aadhar|id|phone|mobile|ref)\b"
+    r"(?:\s+(?:number|no\.?))?(?:\s+is\b)?[\s:=#-]+)"
+    r"(?:\d+(?:[ \t-]+\d+)+|\d{6,})\b", re.I)
+# Space-separated amounts can be distinct wages. Only mask unlabeled runs
+# with an identifier-like format, such as a three-group Aadhaar number.
+_LONG_NUMBER = re.compile(r"\b\d{4}(?:[\s-]+\d{4}){2}\b|\b(?=(?:\d-*){10})\d+(?:-\d+)+\b|\b\d{9,}\b")
 
 
 class RuleError(Exception):
@@ -52,8 +55,8 @@ def setting(name: str, default: int) -> int:
 
 
 def redact(text: str) -> str:
-    """Never keep ID numbers, OTPs or account numbers that someone says aloud."""
-    text = _ACCOUNT_GROUPS.sub(r"\1[number removed]", text or "")
+    """Mask recognizable IDs, OTPs and account numbers in a transcript."""
+    text = _LABELED_ID.sub(r"\1[number removed]", text or "")
     text = _LONG_NUMBER.sub("[number removed]", text)
     return _SHORT_CODE.sub(r"\1[number removed]", text)
 

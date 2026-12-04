@@ -147,7 +147,7 @@ mic.onclick = async () => {
   showHeard({}, "listen");
   try {
     session = await listen(microphoneLanguage(), {
-      continuous: true, maxMs: 25000,
+      continuous: true,
       onText: (text) => { liveTranscript = text; renderMic(); },
       onProcessing: startProcessing,
     });

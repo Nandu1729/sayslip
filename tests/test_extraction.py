@@ -26,6 +26,11 @@ def test_keyword_after_the_number():
     assert (r[0]["wage"], r[0]["advance"], r[0]["deduction"]) == (700, 200, 50)
 
 
+def test_punctuation_preserves_wage_and_advance():
+    [row] = rows("Ramesh saat sau. pachaas advance")
+    assert (row["worker_name"], row["wage"], row["advance"], row["flag"]) == ("Ramesh", 700, 50, "")
+
+
 def test_paid_today():
     r = rows("Imran ko aath sau, 500 diya")
     assert (r[0]["wage"], r[0]["paid_today"]) == (800, 500)

@@ -66,6 +66,16 @@ def test_large_amount_needs_say_back():
     assert service.reply(e["token"], "one thousand two hundred")["status"] == "confirmed"
 
 
+def test_six_digit_wage_survives_capture_and_sayback():
+    [draft] = service.capture("Mary wage 100000", 1)
+    assert draft["wage"] == 100000 and draft["flag"]
+    service.edit_entry(draft["id"], {"wage": 100000})
+    [entry] = service.send([draft["id"]])
+    service.reply(entry["token"], "yes")
+    assert service.reply(entry["token"], "yes")["stage"] == "sayback"
+    assert service.reply(entry["token"], "100000 100000 yes")["status"] == "confirmed"
+
+
 def test_say_back_with_wrong_amount_is_a_dispute():
     e = sent("Mary 1200")
     service.reply(e["token"], "yes")
@@ -202,8 +212,13 @@ def test_id_numbers_are_never_stored():
     ("PIN: १२३४५", "PIN: [number removed]"),
     ("acct 98765 43210", "acct [number removed]"),
     ("account no. 9876-5432", "account no. [number removed]"),
+    ("account no. 123456", "account no. [number removed]"),
+    ("mera aadhaar 1234 5678 9012", "mera aadhaar [number removed]"),
+    ("1234567890", "[number removed]"),
     ("ref 98765-43210", "ref [number removed]"),
     ("5000 2000", "5000 2000"),
+    ("Raju wage 100000", "Raju wage 100000"),
+    ("12000 12000 haan", "12000 12000 haan"),
 ])
 def test_redact(transcript, expected):
     assert service.redact(transcript) == expected

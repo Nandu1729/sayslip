@@ -1,7 +1,7 @@
 FROM python:3.12-slim AS application
 WORKDIR /srv
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATABASE_PATH=/data/sayslip.db
-RUN apt-get update && apt-get install -y --no-install-recommends espeak-ng \
+RUN apt-get update && apt-get install -y --no-install-recommends espeak-ng ffmpeg libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
@@ -31,8 +31,6 @@ RUN curl -fsSL --retry 3 https://huggingface.co/balasriharsha/dragonfly/resolve/
     && echo 'ba7867ccc4a8aede6b46f7278314d0c1ee776b96b5209290686bbb812bf7884f  /dragonfly.bin' | sha256sum -c
 
 FROM application AS multilingual
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libstdc++6 \
-    && rm -rf /var/lib/apt/lists/*
 COPY --from=recognizer-build /tmp/whisper-build/bin/whisper-cli /usr/local/bin/whisper-cli
 COPY --from=speech-model /dragonfly.bin /opt/sayslip/dragonfly.bin
 

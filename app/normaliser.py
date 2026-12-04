@@ -162,6 +162,7 @@ for word, value in tuple(FUSED.items()):
         FUSED[word[:-1]] = value  # ఐదొందల యాభై
 
 _WORD_RE = re.compile(r"\d+(?:(?:,\d{3})+|(?:,\d{2})+,\d{3})?(?:\.\d+)?|[\wऀ-ॿఀ-౿‌‍]+", re.UNICODE)
+_NUMBER_BREAK = re.compile(r"[.,;!?।॥]")
 
 
 @dataclass
@@ -189,28 +190,34 @@ def tokenize(text: str) -> list[Tok]:
 
     "Lakshmi ki saade saat sau" -> [Lakshmi, ki, 750]
     """
-    separated = (text or "").translate(str.maketrans({"।": " ", "॥": " "}))
+    text = text or ""
+    separated = text.translate(str.maketrans({"।": " ", "॥": " "}))
     words = []
     positions = []
+    breaks: set[int] = set()
     for match in _WORD_RE.finditer(separated):
         word = _clean(match[0].replace("\u200c", "").replace("\u200d", ""))
         if word:
+            if positions and _NUMBER_BREAK.search(text[positions[-1][1]:match.start()]):
+                breaks.add(len(words))
             parts = _TELUGU_JOINED.get(word, (word,))
             words.extend(parts)
             positions.extend([match.span()] * len(parts))
     for i, following in enumerate(words[1:]):
+        if i + 1 in breaks:
+            continue
         if words[i] in {"savv", "సౌ"} and following in CURRENCY_WORDS:
             words[i] = "sau"
         elif following in _TELUGU_TRANSCRIBED_HUNDREDS:
             unit = _TELUGU_UNITS_IN_HINDI.get(words[i].removeprefix("कु"), words[i])
             if unit in _TELUGU_NATIVE[1:10] or unit in ("ఒక", "అయిదు"):
                 words[i:i + 2] = [unit, "వందలు"]
-                if i + 2 < len(words) and words[i + 2] == "याभी":
+                if i + 2 < len(words) and i + 2 not in breaks and words[i + 2] == "याभी":
                     words[i + 2] = "యాభై"
     out: list[Tok] = []
     i = 0
     while i < len(words):
-        value, used = _read_number(words, i)
+        value, used = _read_number(words, i, breaks)
         if used:
             out.append(Tok(" ".join(words[i:i + used]), value, positions[i][0], positions[i + used - 1][1]))
             i += used
@@ -220,7 +227,7 @@ def tokenize(text: str) -> list[Tok]:
     return out
 
 
-def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
+def _read_number(words: list[str], start: int, breaks: set[int]) -> tuple[int | None, int]:
     """Read the longest number starting at `start`. Returns (value, words used)."""
     total = Decimal(0)    # completed thousands
     current = Decimal(0)  # the part being built
@@ -231,10 +238,10 @@ def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
     last_kind = ""
     had_hundred = False
 
-    while i < len(words):
+    while i < len(words) and (i == start or i not in breaks):
         w = words[i]
         d = _digits(w)
-        nxt = words[i + 1] if i + 1 < len(words) else ""
+        nxt = words[i + 1] if i + 1 < len(words) and i + 1 not in breaks else ""
         if had_hundred and (d is not None or w in UNITS) and nxt in HUNDRED:
             break  # "paanch sau | saat sau" are two amounts, not one
         if d is not None:
@@ -259,7 +266,9 @@ def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
         elif w in UNITS:
             if last_kind in ("unit", "digit") and frac == 0:
                 # "twenty five" joins; "saat aath" (7, 8) does not.
-                prev_is_tens = current % 10 == 0 and current >= 20
+                previous_word = words[i - 2] if words[i - 1] == "and" else words[i - 1]
+                previous = _digits(previous_word) if last_kind == "digit" else UNITS[previous_word]
+                prev_is_tens = previous is not None and 20 <= previous < 100 and previous % 10 == 0
                 if not (prev_is_tens and UNITS[w] < 10):
                     break
             current += Decimal(UNITS[w]) + frac
@@ -287,8 +296,7 @@ def _read_number(words: list[str], start: int) -> tuple[int | None, int]:
             thousands_end = i + 1
             had_hundred = False
             kind = "thousand"
-        elif w == "and" and seen and i + 1 < len(words) and (
-                words[i + 1] in UNITS or _digits(words[i + 1]) is not None):
+        elif w == "and" and seen and (nxt in UNITS or _digits(nxt) is not None):
             i += 1
             continue
         else:
