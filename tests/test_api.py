@@ -406,3 +406,13 @@ def test_preview_never_waits_for_a_busy_recognizer(monkeypatch):
             local_speech._transcript(b"audio", "auto")
     finally:
         local_speech._RECOGNIZER.release()
+
+
+def test_pages_load_scripts_from_a_versioned_address(client):
+    from app.main import ASSETS
+    html = client.get("/contractor").text
+    assert f'"{ASSETS}/voice.js"' in html and '"/static/' not in html
+    script = client.get(f"{ASSETS}/voice.js")
+    assert script.status_code == 200 and "immutable" in script.headers["cache-control"]
+    assert client.get(f"{ASSETS}/i18n.js").status_code == 200       # relative imports resolve here too
+    assert client.get("/static/voice.js").headers["cache-control"] == "no-cache"

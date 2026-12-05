@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import logging
 import io
 import os
@@ -12,7 +13,7 @@ from typing import Literal
 import httpx
 import segno
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -39,7 +40,40 @@ class _QuietPolling(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(_QuietPolling())
-app.mount("/static", StaticFiles(directory=WEB), name="static")
+def _web_version() -> str:
+    """A fingerprint of the page code. A new version gets new script addresses, so a
+    browser never mixes a fresh page with scripts it cached from an older version."""
+    digest = hashlib.sha256()
+    for path in sorted(WEB.rglob("*")):
+        if path.is_file():
+            digest.update(path.relative_to(WEB).as_posix().encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+WEB_VERSION = _web_version()
+ASSETS = f"/assets/{WEB_VERSION}"
+
+
+class _Assets(StaticFiles):
+    """Versioned page scripts and styles: safe to cache, because a change moves the address."""
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
+class _Static(StaticFiles):
+    """The old unversioned address, kept for bookmarks; always checked with the server."""
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount(ASSETS, _Assets(directory=WEB), name="assets")
+app.mount("/static", _Static(directory=WEB), name="static")
 
 
 @app.exception_handler(RuleError)
@@ -65,8 +99,9 @@ async def _speech_unavailable(_: Request, exc: SpeechUnavailable) -> JSONRespons
 
 # --- pages -------------------------------------------------------------------
 
-def _page(name: str) -> FileResponse:
-    return FileResponse(WEB / name, headers={"Cache-Control": "no-cache"})
+def _page(name: str) -> Response:
+    html = (WEB / name).read_text("utf-8").replace('"/static/', f'"{ASSETS}/')
+    return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/")

@@ -144,7 +144,7 @@ function startProcessing() {
 }
 
 mic.onclick = async () => {
-  if (!ready) return;
+  if (!ready) { toast(t("startFailed")); return; }
   if (session) {
     startProcessing();
     await session.stop();
@@ -390,7 +390,11 @@ try {
   $("noMic").open = !micAvailable;
   renderCapture();
   await refresh();
-} catch (error) { toast(message(error.message)); }
+} catch (error) {
+  console.error(error);
+  showHeard({}, "startFailed");
+  toast(t("startFailed"));
+}
 
 setInterval(() => refresh().catch(() => {}), 3000);
 </script>
