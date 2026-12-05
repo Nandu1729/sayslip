@@ -12,7 +12,7 @@ Engine: rule-based parser and intent rules, no language model, no network. Input
 | Worker replies classified correctly | 40 | at least 95% | 40/40 (100%) | yes |
 | False seals (sealed without a clear yes) | 40 | exactly 0 | 0 | yes |
 | Clear yes that failed to seal | 12 | exactly 0 | 0 | yes |
-| Median time to turn a sentence into saved rows | 20 | under 50 ms | 0.2 ms | yes |
+| Median time to turn a sentence into saved rows | 20 | under 50 ms | 0.3 ms | yes |
 
 ## Cases that did not match
 

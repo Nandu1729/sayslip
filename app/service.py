@@ -91,7 +91,7 @@ def capture(transcript: str, contractor_id: int, day: str | None = None) -> list
     day = day or db.now().date().isoformat()
     out = []
     seen_workers = set()
-    rows = extract_rows(transcript, db.selectable_workers())
+    rows = extract_rows(transcript, db.selectable_workers(), by_sound=db.demo_roster())
     with db.transaction():
         for row in rows:
             worker_id = row["worker_id"]

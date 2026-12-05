@@ -10,7 +10,12 @@ when the worker is not recognised or the wage is missing or implausible.
 """
 from __future__ import annotations
 
-from .names import clean_name, valid_name
+import re
+from functools import lru_cache
+
+from indic_transliteration import sanscript
+
+from .names import clean_name, script_of, valid_name
 from .normaliser import CURRENCY_WORDS, Tok, tokenize
 
 KEYWORDS = {
@@ -51,8 +56,10 @@ _NAME_FILLER = CURRENCY_WORDS | _NONE | _NAME_CUES | _WAGE_LINK | set(_FIELD_OF)
     "please", "then", "also", "after", "before", "a", "bit", "put", "just", "about", "only",
     "removed", "number", "usme", "mein", "mai", "me", "se", "de", "aaj", "hai", "tha", "din",
     "kuda", "eeroju", "ki", "उसे", "में", "से", "आज", "दिन", "केवल", "దీని", "కూడా", "ఈరోజు", "ఈ", "రోజు",
-    "garu", "जी", "గారు",
+    "garu", "gaaru", "ji", "jee", "जी", "గారు",
 }
+# Honorifics a recognizer may join to the name: "Rameshji", "रमेशजी", "Lakshmigaru".
+_HONORIFICS = ("gaaru", "garu", "ji", "jee", "जी", "గారు")
 
 MIN_WAGE, MAX_WAGE = 100, 5000
 OVERPAY_FLAG = "Advance, deduction and cash add up to more than the wage."
@@ -68,6 +75,10 @@ def _match_worker(word: str, workers: list[dict]) -> dict | None:
     for s in _SUFFIXES:
         if word.endswith(s) and len(word) > len(s) + 2:
             candidates.append(word[: -len(s)])
+    for honorific in _HONORIFICS:
+        for candidate in list(candidates):
+            if candidate.endswith(honorific) and len(candidate) > len(honorific) + 2:
+                candidates.append(candidate[: -len(honorific)].strip())
     for name in candidates:
         eligible = [w for w in workers if name == word or not word.isascii() or w.get("lang") != "en"]
         direct = [w for w in eligible if clean_name(w["name"]).casefold() == name]
@@ -77,6 +88,73 @@ def _match_worker(word: str, workers: list[dict]) -> dict | None:
         if len(matches) == 1:
             return matches[0]
     return None
+
+
+_SOUNDS = [("ksh", "ks"), ("x", "ks"), ("chh", "c"), ("ch", "c"), ("sh", "s"), ("th", "t"),
+           ("dh", "d"), ("bh", "b"), ("kh", "k"), ("gh", "g"), ("ph", "f"), ("w", "v"), ("z", "j"),
+           ("q", "k"), ("ck", "k"), ("ie", "i"), ("ee", "i"), ("ea", "i"), ("y", "i"), ("oo", "u"),
+           ("e", "i"), ("o", "u")]
+
+
+@lru_cache(maxsize=2048)
+def sound_key(name: str) -> str:
+    """A rough spelling-free key for how a name sounds, in any of the three scripts.
+
+    "Laxmee", "Lakshmi", "लक्ष्मी" and "లక్ష్మి" share a key. Vowels are folded hard
+    ("e" and "i", "o" and "u") because recognizers spell Indian names loosely.
+    """
+    name = clean_name(name).casefold()
+    script = script_of(name)
+    if script in ("hi", "te"):
+        name = sanscript.transliterate(name, sanscript.DEVANAGARI if script == "hi" else sanscript.TELUGU,
+                                       sanscript.ITRANS).casefold()
+    name = re.sub(r"[^a-z]", "", name)
+    for sound, simple in _SOUNDS:
+        name = name.replace(sound, simple)
+    name = re.sub(r"(.)\1+", r"\1", name)            # doubled letters: "imraan", "marry"
+    name = re.sub(r"(?<=[^aiu])[au]$", "", name)       # a final short vowel: "Ramesha", "Rameshu"
+    return name
+
+
+def _near(a: str, b: str) -> bool:
+    """True when two keys differ by at most one letter (insert, delete or change)."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = j = edits = 0
+    while i < len(a) and j < len(b):
+        if a[i] != b[j]:
+            edits += 1
+            if edits > 1:
+                return False
+            if len(a) == len(b):
+                i += 1
+            j += 1
+            continue
+        i += 1
+        j += 1
+    return edits + (len(b) - j) <= 1
+
+
+def sounds_like_worker(word: str, workers: list[dict]) -> dict | None:
+    """The one worker whose name sounds like `word`, for names a recognizer misspelled.
+
+    A match found this way is never trusted alone: the row is flagged for the contractor
+    to confirm. Short keys must match exactly, so ordinary words are not taken as names.
+    """
+    key = sound_key(word)
+    if len(key) < 3:
+        return None
+    found = {}
+    for worker in workers:
+        for spelling in (worker["name"], *worker["aliases"]):
+            other = sound_key(spelling)
+            if other == key or (len(key) >= 5 and len(other) >= 5 and _near(key, other)):
+                found[worker["id"]] = worker
+    return next(iter(found.values())) if len(found) == 1 else None
 
 
 def _initial(transcript: str, token: Tok) -> bool:
@@ -104,7 +182,7 @@ def _spoken_wage_marker(marker: Tok, first: Tok, second: Tok) -> bool:
                 and second.text in CURRENCY_WORDS))
 
 
-def _worker_spans(transcript: str, toks: list[Tok], workers: list[dict]):
+def _worker_spans(transcript: str, toks: list[Tok], workers: list[dict], by_sound: bool = False):
     i = 0
     while i < len(toks):
         if not _name_word(transcript, toks[i]):
@@ -133,6 +211,10 @@ def _worker_spans(transcript: str, toks: list[Tok], workers: list[dict]):
         cue = (j < len(toks) and (
             toks[j].value is not None or toks[j].text in _NAME_CUES or toks[j].text in _FIELD_OF
         )) or (i >= 2 and toks[i - 1].text == "for" and toks[i - 2].value is not None)
+        if by_sound and not known and cue and valid_name(name):
+            near = sounds_like_worker(raw_name, workers) or sounds_like_worker(name, workers)
+            if near:
+                known = {**near, "_by_sound": True}
         if known or (cue and valid_name(name)):
             yield i, j, known, name
         i = j
@@ -216,7 +298,7 @@ def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict
         row["flag"] = OVERPAY_FLAG
     elif missing_adjustment and not row["flag"]:
         row["flag"] = "Check the amount for the advance, deduction or cash paid."
-    if (worker is None or ambiguous_name) and not row["flag"]:
+    if (worker is None or ambiguous_name or worker.get("_by_sound")) and not row["flag"]:
         row["flag"] = "Confirm the worker's name and wage."
     return row
 
@@ -227,14 +309,18 @@ def needs_amount_transcription(transcript: str) -> bool:
             and any(t.text in CURRENCY_WORDS or t.text in KEYWORDS["wage"] for t in toks))
 
 
-def extract_rows(transcript: str, workers: list[dict]) -> list[dict]:
-    """Rows for every worker named in the transcript, in spoken order."""
+def extract_rows(transcript: str, workers: list[dict], by_sound: bool = False) -> list[dict]:
+    """Rows for every worker named in the transcript, in spoken order.
+
+    With `by_sound`, a name the recognizer misspelled is matched to the worker it sounds
+    like, and the row is flagged for the contractor to confirm. Use it with a fixed roster.
+    """
     toks = tokenize(transcript)
     segments: list[tuple[dict | None, str, list[Tok]]] = []
     owner: dict | None = None
     heard = ""
     cursor = 0
-    for start, end, worker, name in _worker_spans(transcript, toks, workers):
+    for start, end, worker, name in _worker_spans(transcript, toks, workers, by_sound):
         if heard or start > cursor:
             segments.append((owner, heard, toks[cursor:start]))
         owner, heard, cursor = worker, name, end

@@ -188,3 +188,34 @@ def test_adjustment_for_both_reaches_the_worker_named_before():
     assert rows[0]["advance"] == 50                     # an amount already said is never overwritten
     rows = extract_rows("Lakshmi aur Ramesh dono ko 700", db.selectable_workers())
     assert [(r["wage"], r["advance"]) for r in rows] == [(700, 0), (700, 0)]
+
+
+@pytest.mark.parametrize("heard,worker", [
+    ("Laxmee", "Lakshmi"), ("Luxmi", "Lakshmi"), ("Rameshu", "Ramesh"), ("Ramish", "Ramesh"),
+    ("Saraswathy", "Saraswati"), ("Imraan", "Imran"), ("Emran", "Imran"), ("Merry", "Mary"), ("Marie", "Mary"),
+])
+def test_misspelled_names_match_by_sound_and_ask_to_confirm(heard, worker):
+    from app import db
+    from app.extraction import extract_rows
+    [row] = extract_rows(f"{heard} 600", db.selectable_workers(), by_sound=True)
+    assert row["worker_name"] == worker and row["wage"] == 600
+    assert row["flag"].startswith("Confirm the worker's name")
+    # Without a fixed roster the heard name is kept as said.
+    [row] = extract_rows(f"{heard} 600", db.selectable_workers())
+    assert row["worker_name"] == heard
+
+
+@pytest.mark.parametrize("text", ["Suresh 600", "many 600", "Lucky 600"])
+def test_other_words_are_not_taken_for_a_worker(text):
+    from app import db
+    from app.extraction import extract_rows
+    [row] = extract_rows(text, db.selectable_workers(), by_sound=True)
+    assert row["worker_id"] is None
+
+
+@pytest.mark.parametrize("text", ["Rameshji ko 700", "रमेशजी को 700", "Lakshmi gaaru ki 700"])
+def test_honorifics_joined_to_a_name(text):
+    from app import db
+    from app.extraction import extract_rows
+    [row] = extract_rows(text, db.selectable_workers())
+    assert row["worker_id"] is not None and row["wage"] == 700 and not row["flag"]

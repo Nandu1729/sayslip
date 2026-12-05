@@ -103,6 +103,18 @@ async def speak_hindi(text: str) -> bytes:
     return await run_in_threadpool(_hindi_audio, text)
 
 
+def name_hint() -> str:
+    """The roster in all three scripts, as context for the recognizer's spelling."""
+    from . import db
+    from .names import localized_names
+    workers = db.selectable_workers()[:12]
+    if not workers:
+        return ""
+    lines = [", ".join(localized_names(w["name"], tuple(w["aliases"]))[lang] for w in workers) + "."
+             for lang in ("en", "hi", "te")]
+    return " ".join(lines)
+
+
 def _phrase_boundaries(samples: array) -> list[int]:
     """Find distinct spoken phrases so Whisper can detect each phrase's language."""
     window = _SAMPLE_RATE // 100
@@ -138,6 +150,9 @@ def _decode_phrases(decoder: str, lang: str, longest: int, takes: list[Path]) ->
     context = min(1500, max(512, ceil(longest / (_SAMPLE_RATE / 50)) + 64))
     command = [decoder, "-m", str(model_path()), "-l", lang, "-nt", "-nf", "-bs", "1", "-bo", "1",
                "-ac", str(context), "-t", str(min(6, os.cpu_count() or 1)), "-otxt"]
+    if names := name_hint():
+        # Whisper spells words it has just "seen" far more reliably: list the workers.
+        command.extend(("--prompt", names))
     for take in takes:
         command.extend(("-f", str(take), "-of", str(take.with_suffix(""))))
     _run(command, _DECODE_SECONDS)
