@@ -227,6 +227,10 @@ def tokenize(text: str) -> list[Tok]:
     return out
 
 
+_ENGLISH_ONES = {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}
+_ENGLISH_TENS = {"twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"}
+
+
 def _read_number(words: list[str], start: int, breaks: set[int]) -> tuple[int | None, int]:
     """Read the longest number starting at `start`. Returns (value, words used)."""
     total = Decimal(0)    # completed thousands
@@ -269,7 +273,11 @@ def _read_number(words: list[str], start: int, breaks: set[int]) -> tuple[int | 
                 previous_word = words[i - 2] if words[i - 1] == "and" else words[i - 1]
                 previous = _digits(previous_word) if last_kind == "digit" else UNITS[previous_word]
                 prev_is_tens = previous is not None and 20 <= previous < 100 and previous % 10 == 0
-                if not (prev_is_tens and UNITS[w] < 10):
+                if (last_kind == "unit" and previous_word in _ENGLISH_ONES and w in _ENGLISH_TENS
+                        and current == previous and total == 0):
+                    current = Decimal(previous * 100)   # "five fifty" is 550
+                    had_hundred = True
+                elif not (prev_is_tens and UNITS[w] < 10):
                     break
             current += Decimal(UNITS[w]) + frac
             frac = 0

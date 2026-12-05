@@ -107,3 +107,11 @@ def test_hindi_telugu_and_mixed_transcripts(text, expected):
 def test_spoken_wage_prompt_round_trips(lang):
     for wage in range(5001):
         assert find_amounts(spoken_amount(wage, lang)) == [wage]
+
+
+def test_short_spoken_hundreds():
+    from app.normaliser import find_amounts
+    assert find_amounts("five fifty") == [550]
+    assert find_amounts("nine fifty rupees advance two fifty") == [950, 250]
+    assert find_amounts("six fifty five") == [655]
+    assert find_amounts("twenty five") == [25]
