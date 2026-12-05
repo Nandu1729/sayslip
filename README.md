@@ -29,7 +29,7 @@ Use Chrome on desktop or Android for the voice demo. The first Docker build down
 4. On Ramesh's phone, choose **हिन्दी** and say "nahi, aath sau" after consent. The dispute appears for the contractor and the builder.
 5. Open **Builder** and tap **Verify all seals**.
 
-For two devices, serve the app over HTTPS so both browsers can use their microphones. Each sent row has **Show QR**, **WhatsApp** and **Copy link** for getting the private link onto the worker’s phone. Set `PUBLIC_URL` when the app is reached through a tunnel. The [finale runbook](docs/finale-runbook.md) has the steps.
+For two devices, Docker Compose also serves the app on HTTPS at port 8443, so a phone on the same Wi-Fi can use its microphone: open `https://<laptop address>:8443/contractor` on the laptop and accept the certificate warning. Each sent row has **Show QR**, **WhatsApp** and **Copy link** for getting the private link onto the worker’s phone. Set `PUBLIC_URL` when the app is reached through a tunnel. The [finale runbook](docs/finale-runbook.md) has the steps.
 
 ## What makes it trustworthy
 

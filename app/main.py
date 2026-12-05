@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import logging
 import io
 import os
 import re
@@ -25,6 +26,19 @@ Language = Literal["en", "hi", "te"]
 MAX_CAPTURE_CHARS = 6000     # several minutes of dictation; longer input is not a wage sentence
 MAX_REPLY_CHARS = 500
 app = FastAPI(title="Sayslip")
+
+
+class _QuietPolling(logging.Filter):
+    """Leave the pages' every-few-seconds refresh out of the log so real events stay visible."""
+    NOISY = ("GET /api/entries", "GET /api/dashboard", "GET /api/health", "GET /api/status",
+             "GET /api/confirm/", "POST /api/stt?preview=true")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        return not (any(path in message for path in self.NOISY) and '" 200' in message)
+
+
+logging.getLogger("uvicorn.access").addFilter(_QuietPolling())
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 

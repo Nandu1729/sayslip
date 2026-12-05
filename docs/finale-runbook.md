@@ -26,25 +26,22 @@ The hackathon page says shortlisted teams build and demo in person in front of W
 
 ## Showing it on two phones
 
-A phone's browser only allows the microphone on an HTTPS address, so `http://192.168.x.x:8000` will open the pages but not the microphone. Use one of these.
+A phone's browser only allows the microphone on an HTTPS address. Docker Compose now serves the app on HTTPS too, on port 8443, with its own certificate.
 
-**Option A: a tunnel from the laptop (recommended).** Install `cloudflared`, then run:
+1. Put the laptop and the phone on the same Wi-Fi. If the venue Wi-Fi blocks devices from seeing each other, turn on the phone's hotspot and join it from the laptop.
+2. Find the laptop's address:
 
-```bash
-cloudflared tunnel --url http://localhost:8000
-```
+   ```bash
+   ipconfig getifaddr en0
+   ```
 
-It prints an `https://….trycloudflare.com` address. Restart the app with that address so worker links and QR codes use it:
+3. On the laptop, open `https://<that address>:8443/contractor` in Chrome. Chrome warns that the connection is not private: choose **Advanced**, then **Proceed**.
+4. Send a wage call and tap **Show QR**. The QR code now points at the HTTPS address.
+5. Scan it with the phone and accept the same warning once. The worker's call opens with the microphone available. The reply buttons work even without the microphone.
 
-```bash
-PUBLIC_URL=https://your-address.trycloudflare.com docker compose up
-```
+A `cloudflared tunnel --url http://localhost:8000` address also works, with `PUBLIC_URL` set to it, and avoids the certificate warning.
 
-Open the contractor page on the laptop, send a wage call, tap **Show QR**, and scan the code with the second phone. The worker's call opens there with the microphone available.
-
-**Option B: the hosted link.** Deploy with `render.yaml` and open the hosted address on both devices. The hosted image leaves out the offline model, so mixed-language dictation there needs a Sarvam key. The page language microphone, the sample sentences and typed entry work without one.
-
-**Option C: one laptop, two windows.** If the network fails, put the contractor window and the worker window side by side on `localhost:8000`. Everything works offline once the image is built.
+**If the network fails,** put the contractor window and the worker window side by side on `localhost:8000`. Everything works offline once the image is built.
 
 ## The three-minute demo
 

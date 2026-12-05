@@ -38,7 +38,7 @@
   <img id="qrImage" alt="QR" width="264" height="264">
   <p id="qrFailed" class="flag small hidden" data-i18n="qrFailed"></p>
   <p id="qrLink" class="small muted"></p>
-  <p id="qrLocal" class="flag small hidden" data-i18n="qrLocal"></p>
+  <p id="qrLocal" class="flag small hidden"></p>
   <button id="qrClose" class="block"></button>
 </dialog>
 <script type="module">
@@ -283,7 +283,13 @@ function showQr(e) {
   };
   $("qrImage").src = `/api/qr/${e.token}?base=${encodeURIComponent(publicUrl || location.origin)}`;
   $("qrLink").textContent = workerLink(e.token);
-  $("qrLocal").classList.toggle("hidden", !localOnly());
+  const note = $("qrLocal");
+  const plainHttp = !publicUrl && location.protocol === "http:" && !localOnly();
+  const selfSigned = !publicUrl && location.protocol === "https:" && location.port === "8443";
+  note.textContent = localOnly() ? t("qrLocal")
+    : plainHttp ? t("qrHttp", { host: location.hostname })
+    : selfSigned ? t("qrPhoneWarning") : "";
+  note.classList.toggle("hidden", !note.textContent);
   $("qrClose").textContent = t("close");
   $("qrBox").showModal();
 }

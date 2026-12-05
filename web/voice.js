@@ -31,6 +31,12 @@ const SERVER_WAIT_MS = 30_000;
 let serverTooSlow = false;
 export const serverSpeechSlow = () => serverTooSlow;
 
+// Name the real reason a microphone failed, so the fix is clear.
+const MEDIA_ERRORS = { NotAllowedError: "micBlocked", SecurityError: "micBlocked", NotFoundError: "micMissing",
+  OverconstrainedError: "micMissing", NotReadableError: "micBusy", AbortError: "micBusy" };
+const SPEECH_ERRORS = { "not-allowed": "micBlocked", "service-not-allowed": "micBlocked", "audio-capture": "micMissing",
+  network: "micNetwork", "language-not-supported": "micLanguageError" };
+
 const recordingProvider = async (lang) => {
   const { active } = (await status()).speech;
   if (active === "local" && serverTooSlow) return null;
@@ -92,7 +98,7 @@ export async function listen(lang, { onText = () => {}, onProcessing = () => {},
   };
   // "no-speech" is real silence. Anything else (permission refused, no network to
   // the speech service, unsupported language) means the mic cannot be used here.
-  rec.onerror = (ev) => { if (ev.error !== "no-speech" && ev.error !== "aborted") { micProblem = ev.error === "language-not-supported" ? "micLanguageError" : "micError"; stopped = true; finish("__denied__"); } };
+  rec.onerror = (ev) => { if (ev.error !== "no-speech" && ev.error !== "aborted") { micProblem = SPEECH_ERRORS[ev.error] || "micError"; stopped = true; finish("__denied__"); } };
   const startedAt = Date.now();
   rec.onstart = () => { micProblem = ""; };
   rec.onend = () => {
@@ -114,7 +120,12 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing, pro
   const audio = lang === "auto"
     ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     : true;
-  const stream = await navigator.mediaDevices.getUserMedia({ audio });
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio }); }
+  catch (error) {
+    micProblem = MEDIA_ERRORS[error?.name] || "micError";
+    throw error;
+  }
   let latestServer = "";
   const shadow = continuous && provider === "local"
     ? browserShadow(getLanguage(), (text) => { if (!latestServer) onText(text); })

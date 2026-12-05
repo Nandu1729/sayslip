@@ -8,6 +8,8 @@ services:
       target: multilingual
     ports:
       - "8000:8000"
+      # HTTPS for phones on the same Wi-Fi: https://<this computer's address>:8443
+      - "8443:8443"
     environment:
       SPEECH_PROVIDER: ${SPEECH_PROVIDER:-auto}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}

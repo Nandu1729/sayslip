@@ -5,3 +5,7 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /api/health
+    envVars:
+      # The host provides HTTPS itself.
+      - key: HTTPS_PORT
+        value: "0"
