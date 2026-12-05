@@ -142,6 +142,51 @@ def test_flagged_rows_cannot_be_sent():
         service.send([e["id"]])
 
 
+def test_adjustment_edit_preserves_ambiguous_wage_flag():
+    [draft] = service.capture("Lakshmi 700 800", 1)
+    entry_id = draft["id"]
+    edited = service.edit_entry(entry_id, {"advance": 0})
+    assert edited["flag"] == draft["flag"] and "More than one amount" in edited["flag"]
+    with pytest.raises(RuleError):
+        service.send([entry_id])
+
+    assert not service.edit_entry(entry_id, {"wage": 800})["flag"]
+    assert service.send([entry_id])[0]["wage"] == 800
+
+
+def test_edit_rechecks_combined_adjustments_and_clears_flag_after_correction():
+    [draft] = service.capture("Lakshmi ki 500", 1)
+    entry_id = draft["id"]
+    assert "more than the wage" in service.edit_entry(entry_id, {"advance": 5000})["flag"]
+    with pytest.raises(RuleError):
+        service.send([entry_id])
+
+    edited = service.edit_entry(entry_id, {"wage": 500, "advance": 200, "deduction": 150, "paid_today": 151})
+    assert "more than the wage" in edited["flag"]
+    assert not service.edit_entry(entry_id, {"paid_today": 150})["flag"]
+    assert service.send([entry_id])[0]["status"] == "sent"
+
+
+def test_send_rejects_preexisting_overpay_without_a_flag():
+    [draft] = service.capture("Lakshmi ki 500", 1)
+    db.run("UPDATE entries SET advance = 5000 WHERE id = ?", (draft["id"],))
+    with pytest.raises(RuleError, match="more than the wage"):
+        service.send([draft["id"]])
+    assert status(draft) == "draft"
+
+
+def test_capture_keeps_both_new_drafts_and_replaces_previous_capture():
+    [old] = service.capture("Lakshmi 450", 1)
+    drafts = service.capture("Lakshmi 500, Lakshmi 600", 1)
+    assert len(drafts) == 2
+    assert [service.get_entry(row["id"])["wage"] for row in drafts] == [500, 600]
+    with pytest.raises(RuleError, match="Entry not found"):
+        service.get_entry(old["id"])
+    with pytest.raises(RuleError, match="more than one wage line"):
+        service.send([row["id"] for row in drafts])
+    assert all(status(row) == "draft" for row in drafts)
+
+
 @pytest.mark.parametrize("worker_id", [1, 9999])
 def test_edit_rejects_invalid_worker_before_updating_entry(worker_id):
     e = sent()

@@ -50,6 +50,11 @@ _NAME_FILLER = CURRENCY_WORDS | _NONE | _NAME_CUES | _WAGE_LINK | set(_FIELD_OF)
 }
 
 MIN_WAGE, MAX_WAGE = 100, 5000
+OVERPAY_FLAG = "Advance, deduction and cash add up to more than the wage."
+
+
+def adjustments_exceed_wage(row: dict) -> bool:
+    return row["advance"] + row["deduction"] + row["paid_today"] > row["wage"]
 
 
 def _match_worker(word: str, workers: list[dict]) -> dict | None:
@@ -202,8 +207,8 @@ def _rows_from_segment(worker: dict | None, heard: str, toks: list[Tok]) -> dict
         row["flag"] = "No wage heard for this worker."
     elif not MIN_WAGE <= row["wage"] <= MAX_WAGE:
         row["flag"] = f"₹{row['wage']} looks unusual for a day's wage. Check it."
-    elif row["advance"] + row["deduction"] + row["paid_today"] > row["wage"] and not row["flag"]:
-        row["flag"] = "Advance, deduction and cash add up to more than the wage."
+    elif not row["flag"] and adjustments_exceed_wage(row):
+        row["flag"] = OVERPAY_FLAG
     elif missing_adjustment and not row["flag"]:
         row["flag"] = "Check the amount for the advance, deduction or cash paid."
     if (worker is None or ambiguous_name) and not row["flag"]:

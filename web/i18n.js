@@ -50,7 +50,7 @@ const strings = {
   browserMicLimit: ["The browser microphone follows the page language. Type to enter mixed languages here.", "ब्राउज़र का माइक पेज की भाषा पहचानता है। मिश्रित भाषा के लिए लिखें।", "బ్రౌజర్ మైక్ పేజీ భాషను గుర్తిస్తుంది. మిశ్రమ భాషలో నమోదు చేయడానికి టైప్ చేయండి."],
   speechNoKey: ["Sarvam key is missing. Speech uses your browser.", "Sarvam की कुंजी उपलब्ध नहीं है। आवाज़ के लिए ब्राउज़र इस्तेमाल होगा।", "Sarvam కీ లేదు. వాయిస్ కోసం బ్రౌజర్ ఉపయోగించబడుతుంది."],
   saybackLimit: ["Workers say back amounts above {amount} before sealing.", "कामगार पुष्टि से पहले {amount} से ज़्यादा की रकम दोहराते हैं।", "{amount} కంటే ఎక్కువ మొత్తాన్ని నిర్ధారించే ముందు కార్మికులు తిరిగి చెబుతారు."],
-  noCalls: ["No calls waiting yet.", "अभी कोई कॉल बाकी नहीं है।", "ప్రస్తుతం కాల్‌లు ఏవీ లేవు।"],
+  noCalls: ["No calls waiting yet.", "अभी कोई कॉल बाकी नहीं है।", "ప్రస్తుతం కాల్‌లు ఏవీ లేవు."],
   sayWages: ["Say today’s wages", "आज की मज़दूरी बोलें", "ఈ రోజు కూలీ వివరాలు చెప్పండి"],
   example: ["Example", "उदाहरण", "ఉదాహరణ"],
   micHint: ["Tap, speak, tap again to finish", "दबाएँ, बोलें, फिर बंद करने के लिए दबाएँ", "నొక్కి మాట్లాడండి, ముగించడానికి మళ్లీ నొక్కండి"],
