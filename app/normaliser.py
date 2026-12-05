@@ -236,7 +236,7 @@ def _read_number(words: list[str], start: int, breaks: set[int]) -> tuple[int | 
     total = Decimal(0)    # completed thousands
     current = Decimal(0)  # the part being built
     frac = Decimal(0)     # pending saade/sawa/paune
-    thousands_end = None
+    thousands_tail: tuple[int, Decimal] | None = None
     i = start
     seen = False
     last_kind = ""
@@ -291,17 +291,15 @@ def _read_number(words: list[str], start: int, breaks: set[int]) -> tuple[int | 
             had_hundred = True
             kind = "hundred"
         elif w in THOUSAND:
-            if thousands_end is not None:
-                # Start a new number after the first thousand, including its full prefix.
-                i = thousands_end
-                current = 0
+            if thousands_tail is not None:
+                # Keep any completed hundreds with the first amount.
+                i, current = thousands_tail
                 last_kind = "thousand"
                 break
             base = 1 if last_kind in ("", "frac") else current
             total = (base + frac) * 1000
             current = 0
             frac = 0
-            thousands_end = i + 1
             had_hundred = False
             kind = "thousand"
         elif w == "and" and seen and (nxt in UNITS or _digits(nxt) is not None):
@@ -312,9 +310,11 @@ def _read_number(words: list[str], start: int, breaks: set[int]) -> tuple[int | 
         seen = True
         last_kind = kind
         i += 1
+        if kind == "thousand" or (thousands_tail is not None and kind in ("hundred", "fused")):
+            thousands_tail = (i, current)
 
-    if last_kind == "frac" and thousands_end is not None:
-        i = thousands_end
+    if last_kind == "frac" and thousands_tail is not None:
+        i, current = thousands_tail
         last_kind = "thousand"
     if not seen or last_kind == "frac":
         return None, 0

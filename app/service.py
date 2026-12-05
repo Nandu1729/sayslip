@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import db
-from .extraction import extract_rows
+from .extraction import OVERPAY_FLAG, adjustments_exceed_wage, extract_rows
 from .intents import classify
 from .names import clean_name, localized_name, localized_names, script_of, valid_name
 from .normaliser import spoken_amount
@@ -90,22 +90,28 @@ def capture(transcript: str, contractor_id: int, day: str | None = None) -> list
         raise RuleError("Nothing was heard. Hold the button and speak.", 422)
     day = day or db.now().date().isoformat()
     out = []
-    for row in extract_rows(transcript, db.selectable_workers()):
-        if row["worker_id"]:
-            # Saying a worker's line again replaces her unsent draft for the day.
-            db.run("DELETE FROM entries WHERE worker_id=? AND day=? AND contractor_id=? "
-                   "AND status='draft'", (row["worker_id"], day, contractor_id))
-            done = db.one("SELECT id FROM entries WHERE worker_id=? AND day=? AND contractor_id=? "
-                          "AND status!='draft'", (row["worker_id"], day, contractor_id))
-            if done:
-                row["flag"] = f"{row['worker_name']} already has a wage line for today."
-        eid = db.run(
-            "INSERT INTO entries (contractor_id, worker_id, day, wage, advance, deduction, "
-            "paid_today, flag, transcript, created_at, draft_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (contractor_id, row["worker_id"], day, row["wage"], row["advance"], row["deduction"],
-             row["paid_today"], row["flag"], transcript, db.iso(), row["worker_name"] if not row["worker_id"] else ""))
-        db.log(eid, "captured", transcript)
-        out.append(get_entry(eid))
+    seen_workers = set()
+    rows = extract_rows(transcript, db.selectable_workers())
+    with db.transaction():
+        for row in rows:
+            worker_id = row["worker_id"]
+            if worker_id:
+                if worker_id not in seen_workers:
+                    # Replace older drafts once per worker, keeping all rows in this capture.
+                    db.run("DELETE FROM entries WHERE worker_id=? AND day=? AND contractor_id=? "
+                           "AND status='draft'", (worker_id, day, contractor_id))
+                    seen_workers.add(worker_id)
+                done = db.one("SELECT id FROM entries WHERE worker_id=? AND day=? AND contractor_id=? "
+                              "AND status!='draft'", (worker_id, day, contractor_id))
+                if done:
+                    row["flag"] = f"{row['worker_name']} already has a wage line for today."
+            eid = db.run(
+                "INSERT INTO entries (contractor_id, worker_id, day, wage, advance, deduction, "
+                "paid_today, flag, transcript, created_at, draft_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (contractor_id, worker_id, day, row["wage"], row["advance"], row["deduction"],
+                 row["paid_today"], row["flag"], transcript, db.iso(), row["worker_name"] if not worker_id else ""))
+            db.log(eid, "captured", transcript)
+            out.append(get_entry(eid))
     return out
 
 
@@ -170,10 +176,12 @@ def edit_entry(entry_id: int, changes: dict) -> dict:
         money = {f: fields.get(f, e[f]) for f in MONEY_FIELDS}
         if any(v > MAX_AMOUNT for v in money.values()):
             raise RuleError("Amount is too large", 422)
-        flag = "" if worker_id is not None else e["flag"]
-        if money["wage"] and money["advance"] + money["deduction"] + money["paid_today"] > money["wage"]:
+        flag = e["flag"]
+        if flag == OVERPAY_FLAG or (worker_id is not None and ("wage" in fields or "worker_id" in fields)):
+            flag = ""
+        if not flag and adjustments_exceed_wage(e | fields):
             # A correction typed by hand gets the same check as a spoken line.
-            flag = "Advance, deduction and cash add up to more than the wage."
+            flag = OVERPAY_FLAG
         db.run(f"UPDATE entries SET {assignments}, flag = ? WHERE id = ?", (*fields.values(), flag, entry_id))
         db.log(entry_id, "edited", json.dumps(fields))
         return get_entry(entry_id)
@@ -193,6 +201,8 @@ def send(entry_ids: list[int]) -> list[dict]:
         for e in entries:
             if not e["worker_id"] or e["flag"] or not e["wage"]:
                 raise RuleError(f"Fix the flagged row for {e['worker_name'] or 'unknown worker'} first", 422)
+            if adjustments_exceed_wage(e):
+                raise RuleError(OVERPAY_FLAG, 422)
             if "sent" not in ALLOWED.get(e["status"], set()):
                 raise RuleError(f"A {e['status']} entry cannot be sent")
             _validate_worker(e, e["worker_id"])
