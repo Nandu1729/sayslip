@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import wave
 from array import array
 from io import BytesIO
@@ -26,6 +27,9 @@ _RECOGNIZER = threading.Lock()
 _DOCKER_MODEL = Path("/opt/sayslip/dragonfly.bin")
 _LOCAL_SPEECH = Path(__file__).resolve().parent.parent / "data" / "speech"
 _SAMPLE_RATE = 16000
+_DECODE_SECONDS = 45      # one recognizer run; the page falls back to browser text after this
+_RETRY_BUDGET = 12        # skip the slower second pass when the first took longer than this
+_WAIT_FOR_RECOGNIZER = 8  # a finished recording waits this long for a running preview
 
 
 def model_path() -> Path:
@@ -136,7 +140,7 @@ def _decode_phrases(decoder: str, lang: str, longest: int, takes: list[Path]) ->
                "-ac", str(context), "-t", str(min(6, os.cpu_count() or 1)), "-otxt"]
     for take in takes:
         command.extend(("-f", str(take), "-of", str(take.with_suffix(""))))
-    _run(command, 90)
+    _run(command, _DECODE_SECONDS)
     return [result.read_text(encoding="utf-8", errors="replace").strip() if result.is_file() else ""
             for result in (take.with_suffix(".txt") for take in takes)]
 
@@ -166,14 +170,34 @@ def _retry_missing_amounts(
 
 
 def _transcript(audio: bytes, lang: str, *, preview: bool = False) -> str:
-    with _RECOGNIZER, tempfile.TemporaryDirectory(prefix="sayslip-stt-") as directory:
+    # A live preview never queues behind other work: if the recognizer is busy it returns
+    # nothing and the page keeps showing the browser's own live text. A finished recording
+    # waits briefly for a running preview, then gives up so the page can fall back.
+    if not _RECOGNIZER.acquire(timeout=0 if preview else _WAIT_FOR_RECOGNIZER):
+        if preview:
+            return ""
+        raise SpeechUnavailable()
+    started = time.monotonic()
+    try:
+        text = _transcribe_locked(audio, lang, preview=preview)
+    finally:
+        _RECOGNIZER.release()
+    print(f"sayslip: offline recognizer took {time.monotonic() - started:.1f}s "
+          f"({'preview' if preview else 'full recording'})", flush=True)
+    return text
+
+
+def _transcribe_locked(audio: bytes, lang: str, *, preview: bool = False) -> str:
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="sayslip-stt-") as directory:
         sample = Path(directory, "recording.wav")
         _decode_audio(audio, sample)
         with wave.open(str(sample)) as pcm:
             samples = array("h", pcm.readframes(pcm.getnframes()))
         if not any(abs(level) > 64 for level in samples):
             return ""
-        cuts = _phrase_boundaries(samples) if lang == "auto" else [0, len(samples)]
+        # Previews decode the recording in one pass to stay quick.
+        cuts = _phrase_boundaries(samples) if lang == "auto" and not preview else [0, len(samples)]
         decoder = recognizer()
         if not decoder:
             raise SpeechUnavailable()
@@ -190,7 +214,7 @@ def _transcript(audio: bytes, lang: str, *, preview: bool = False) -> str:
                 pcm.writeframes(phrase.tobytes())
             takes.append(take)
         phrases = _decode_phrases(decoder, lang, longest, takes)
-        if lang == "auto" and not preview:
+        if lang == "auto" and not preview and time.monotonic() - started < _RETRY_BUDGET:
             _retry_missing_amounts(decoder, longest, takes, phrases)
         return " ".join(phrase if phrase.endswith((".", "।", "!", "?")) else phrase + "."
                         for phrase in phrases if phrase)

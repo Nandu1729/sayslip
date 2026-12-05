@@ -393,3 +393,16 @@ def test_oversized_input_is_refused_quickly(client):
     row = client.post("/api/capture", json={"text": "Ramesh 700"}).json()["rows"][0]
     token = client.post("/api/entries/send", json={"ids": [row["id"]]}).json()["sent"][0]["token"]
     assert client.post(f"/api/confirm/{token}/reply", json={"text": "yes " * 20000}).status_code == 200
+
+
+def test_preview_never_waits_for_a_busy_recognizer(monkeypatch):
+    from app import local_speech
+    monkeypatch.setattr(local_speech, "_WAIT_FOR_RECOGNIZER", 0.05)
+    local_speech._RECOGNIZER.acquire()
+    try:
+        assert local_speech._transcript(b"audio", "auto", preview=True) == ""
+        import pytest
+        with pytest.raises(local_speech.SpeechUnavailable):
+            local_speech._transcript(b"audio", "auto")
+    finally:
+        local_speech._RECOGNIZER.release()

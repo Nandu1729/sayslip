@@ -61,6 +61,7 @@ Follow [demo-script.md](demo-script.md). The order that lands best in a room:
 | Problem | What to do |
 |---|---|
 | Microphone button says speech is unavailable | Check the address is `localhost` or HTTPS, and that Chrome has microphone permission. |
+| The microphone stays on “Transcribing…” | The offline recognizer is slow on this computer. Docker Desktop, Settings, Resources: give it at least 4 CPUs and 6 GB of memory, then restart. `docker compose logs` prints how long each recording took. After 30 seconds the page uses the browser’s own text instead, and later recordings use the browser recognizer in the page language. |
 | The room is too loud for recognition | Use the headset. If it still mishears, correct the draft row by hand: that is the product working as designed. Sample sentences and typed entry are under **No microphone?** |
 | The phone cannot open the link | The QR dialog warns when the address is `localhost`. Set `PUBLIC_URL` to the tunnel address, or use Option C. |
 | Hindi or Telugu audio does not play on a phone | Tap **Play again**. The written prompt and reply buttons still work. |

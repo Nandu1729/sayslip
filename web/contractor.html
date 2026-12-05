@@ -56,7 +56,8 @@ const pendingEdits = new Map();
 let ready = false, serverSpeech = false, micAvailable = true, processing = false, sending = false;
 let heard = {}, heardKey = "transcriptPlaceholder", liveTranscript = "";
 let lastJson, publicUrl = "";
-const microphoneLanguage = () => serverSpeech ? "auto" : getLanguage();
+const mixedSpeech = () => serverSpeech && !V.serverSpeechSlow();
+const microphoneLanguage = () => mixedSpeech() ? "auto" : getLanguage();
 mic.innerHTML = MIC_SVG + "<span></span>";
 
 function renderCapture() {
@@ -84,7 +85,7 @@ function renderMic() {
   mic.classList.toggle("live", !!session && !processing);
   mic.setAttribute("aria-busy", String(processing));
   $("micHint").textContent = t(micAvailable ? "micHint" : V.micProblem || "micError");
-  $("speechMode").textContent = ready ? t(serverSpeech ? "mixedMic" : "browserMicLimit") : "";
+  $("speechMode").textContent = ready ? t(mixedSpeech() ? "mixedMic" : "browserMicLimit") : "";
   const listeningText = session && !processing ? liveTranscript : "";
   $("heard").textContent = listeningText || heard[getLanguage()] || t(heardKey);
 }

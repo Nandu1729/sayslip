@@ -3,7 +3,7 @@
 // http://0.0.0.0:8000, which is neither, so send that to localhost.
 if (location.hostname === "0.0.0.0") location.replace(location.href.replace("//0.0.0.0", "//localhost"));
 
-import { languageCodes, t } from "./i18n.js";
+import { getLanguage, languageCodes, t } from "./i18n.js";
 export const secure = window.isSecureContext;
 export let micProblem = secure ? "micError" : "micSecure";
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -24,10 +24,44 @@ export const status = () => (statusPromise ||= api("/api/status").catch((error) 
   statusPromise = null;
   throw error;
 }));
+// Waiting longer than this for the offline recognizer falls back to the browser's own text.
+const SERVER_WAIT_MS = 30_000;
+// Set when the offline recognizer was too slow on this computer. Later recordings
+// then use the browser's recognizer directly instead of waiting again.
+let serverTooSlow = false;
+export const serverSpeechSlow = () => serverTooSlow;
+
 const recordingProvider = async (lang) => {
   const { active } = (await status()).speech;
+  if (active === "local" && serverTooSlow) return null;
   return active === "sarvam" || (active === "local" && lang === "auto") ? active : null;
 };
+
+// The browser's recognizer, run beside the recording: it gives live text at once and a
+// fallback transcript if the server is slow. Its errors are ignored here.
+function browserShadow(lang, onText) {
+  if (!SR) return { text: () => "", stop: () => {} };
+  const rec = new SR();
+  rec.lang = languageCodes[lang] || languageCodes.en;
+  rec.interimResults = true;
+  rec.continuous = true;
+  let finalText = "", interim = "", active = true;
+  rec.onresult = (ev) => {
+    interim = "";
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const piece = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) finalText += piece + " "; else interim += piece;
+    }
+    onText((finalText + interim).trim());
+  };
+  rec.onerror = () => {};
+  rec.onend = () => { if (active) { try { rec.start(); } catch { active = false; } } };
+  try { rec.start(); } catch { active = false; }
+  return {
+    text: () => (finalText + interim).trim(),
+    stop: () => { active = false; try { rec.stop(); } catch {} },
+  };
+}
 
 export const canListen = async (lang) =>
   (await recordingProvider(lang)) ? !!(navigator.mediaDevices && window.MediaRecorder) : !!SR;
@@ -42,7 +76,7 @@ export async function listen(lang, { onText = () => {}, onProcessing = () => {},
   if (!SR) throw new Error("micError");
 
   const rec = new SR();
-  rec.lang = languageCodes[lang];
+  rec.lang = languageCodes[lang] || languageCodes[getLanguage()];
   rec.interimResults = true;
   rec.continuous = continuous;
   let finalText = "", interim = "", stopped = false, finish;
@@ -81,6 +115,10 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing, pro
     ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     : true;
   const stream = await navigator.mediaDevices.getUserMedia({ audio });
+  let latestServer = "";
+  const shadow = continuous && provider === "local"
+    ? browserShadow(getLanguage(), (text) => { if (!latestServer) onText(text); })
+    : { text: () => "", stop: () => {} };
   let rec;
   try { rec = new MediaRecorder(stream); }
   catch (error) {
@@ -110,26 +148,40 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing, pro
       const { transcript } = await api("/api/stt?preview=true", {
         method: "POST", body: recordingForm(), signal: controller.signal,
       });
-      if (!controller.signal.aborted && rec.state === "recording" && transcript) onText(transcript);
+      if (!controller.signal.aborted && rec.state === "recording" && transcript) {
+        latestServer = transcript;
+        onText(transcript);
+      }
     } catch { /* A live preview may fail while the full recording still works. */ }
     finally { preview = null; }
   };
   rec.onerror = () => {
     micProblem = "micError";
     preview?.abort();
+    shadow.stop();
     release();
     finish("__denied__");
   };
   rec.onstop = async () => {
     preview?.abort();
     release();
-    if (!chunks.length) return finish("");
+    // Give the browser recognizer a moment to finalise its last words.
+    const fallback = () => shadow.text();
+    setTimeout(shadow.stop, 600);
+    if (!chunks.length) return finish(fallback());
     onProcessing();
-    try { finish((await api("/api/stt", { method: "POST", body: recordingForm() })).transcript || ""); }
-    catch {
-      micProblem = "micError";
+    const controller = new AbortController();
+    const slow = provider === "local" ? setTimeout(() => controller.abort(), SERVER_WAIT_MS) : null;
+    try {
+      const { transcript } = await api("/api/stt", { method: "POST", body: recordingForm(), signal: controller.signal });
+      finish(transcript || fallback());
+    } catch {
+      if (controller.signal.aborted) serverTooSlow = true;
+      const text = fallback();
+      if (text) return finish(text);
+      micProblem = controller.signal.aborted ? "micSlow" : "micError";
       finish("__denied__");
-    }
+    } finally { clearTimeout(slow); }
   };
   try {
     if (continuous) rec.start(1800);
