@@ -36,6 +36,7 @@
 <dialog id="qrBox" class="qr">
   <h2 id="qrTitle"></h2>
   <img id="qrImage" alt="QR" width="264" height="264">
+  <p id="qrFailed" class="flag small hidden" data-i18n="qrFailed"></p>
   <p id="qrLink" class="small muted"></p>
   <p id="qrLocal" class="flag small hidden" data-i18n="qrLocal"></p>
   <button id="qrClose" class="block"></button>
@@ -272,6 +273,13 @@ async function copyText(text) {
 function showQr(e) {
   if (!e) return;
   $("qrTitle").textContent = t("qrTitle", { name: workerName(e) });
+  $("qrImage").classList.remove("hidden");
+  $("qrFailed").classList.add("hidden");
+  $("qrImage").onerror = () => {
+    // The page is newer than the running server, or the request was blocked.
+    $("qrImage").classList.add("hidden");
+    $("qrFailed").classList.remove("hidden");
+  };
   $("qrImage").src = `/api/qr/${e.token}?base=${encodeURIComponent(publicUrl || location.origin)}`;
   $("qrLink").textContent = workerLink(e.token);
   $("qrLocal").classList.toggle("hidden", !localOnly());

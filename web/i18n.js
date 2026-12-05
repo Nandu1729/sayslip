@@ -87,6 +87,7 @@ const strings = {
   showQr: ["Show QR", "QR दिखाएँ", "QR చూపించండి"],
   qrTitle: ["Scan to open {name}’s wage call", "{name} का मज़दूरी कॉल खोलने के लिए स्कैन करें", "{name} కూలీ కాల్ తెరవడానికి స్కాన్ చేయండి"],
   qrLocal: ["This address only opens on this computer. Open Sayslip through its public address to use a second phone.", "यह पता सिर्फ़ इसी कंप्यूटर पर खुलता है। दूसरे फ़ोन के लिए Sayslip को उसके सार्वजनिक पते से खोलें।", "ఈ చిరునామా ఈ కంప్యూటర్‌లో మాత్రమే తెరుచుకుంటుంది. రెండో ఫోన్ కోసం Sayslip ను దాని పబ్లిక్ చిరునామాతో తెరవండి."],
+  qrFailed: ["The QR code could not load. Restart Sayslip so it runs the latest version, then try again. Copy link still works.", "QR कोड लोड नहीं हुआ। Sayslip को दोबारा शुरू करें ताकि नया संस्करण चले, फिर कोशिश करें। लिंक कॉपी अब भी काम करता है।", "QR కోడ్ లోడ్ కాలేదు. తాజా వెర్షన్ నడిచేలా Sayslip ను మళ్లీ ప్రారంభించి, మళ్లీ ప్రయత్నించండి. లింక్ కాపీ ఇప్పటికీ పనిచేస్తుంది."],
   whatsapp: ["WhatsApp", "WhatsApp", "WhatsApp"],
   shareText: ["{name}, your wage for today is ready to hear. Open this link:", "{name}, आज की मज़दूरी सुनने के लिए यह लिंक खोलें:", "{name}, ఈ రోజు కూలీ వినడానికి ఈ లింక్ తెరవండి:"],
   close: ["Close", "बंद करें", "మూసివేయండి"],
