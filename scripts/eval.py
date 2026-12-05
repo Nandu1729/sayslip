@@ -106,7 +106,7 @@ def main() -> int:
 
     out = ["# Evaluation results", "",
            f"Written by `python scripts/eval.py` on {date.today().isoformat()}. Every number below was computed in that run.", "",
-           "Engine: rule-based parser and intent rules, no language model, no network. Inputs are text transcripts of the kind a speech engine returns (Latin, Devanagari and Telugu script), so this measures understanding, not speech recognition accuracy. Recognition accuracy with real voices has not been measured yet. The parser rules were tuned on the first 30 wage sentences, so those scores are a regression check. The held-out row is the honest estimate for sentences the rules have not seen.", "",
+           "Engine: rule-based parser and intent rules, no language model, no network. Inputs are text transcripts of the kind a speech engine returns (Latin, Devanagari and Telugu script), so this measures understanding, not speech recognition accuracy. Recognition accuracy with real voices has not been measured yet. The parser rules were tuned on the first set of wage sentences, so those scores are a regression check. The held-out row is the estimate for sentences the rules have not seen. One held-out sentence that failed in an earlier run was fixed in the parser and moved to the tuned set, and new held-out sentences were written before the rerun.", "",
            "| Test | Cases | Pass mark | Result | Pass |", "|---|---|---|---|---|"]
     out += [f"| {n} | {size} | {mark} | {res} | {'yes' if ok else 'NO'} |" for n, size, mark, res, ok in results]
     out += ["", "## Cases that did not match", ""]

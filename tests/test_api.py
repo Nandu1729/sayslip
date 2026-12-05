@@ -329,3 +329,67 @@ def test_reset(client):
     client.post("/api/capture", json={"text": "Lakshmi 600"})
     client.post("/api/demo/reset")
     assert client.get("/api/entries").json()["entries"] == []
+
+
+def _sent_token(client):
+    row = client.post("/api/capture", json={"text": "Lakshmi 600, advance 100"}).json()["rows"][0]
+    return client.post("/api/entries/send", json={"ids": [row["id"]]}).json()["sent"][0]["token"]
+
+
+def test_qr_code_for_a_worker_link(client, monkeypatch):
+    token = _sent_token(client)
+    r = client.get(f"/api/qr/{token}", params={"base": "https://sayslip.example"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/svg+xml")
+    assert b"<svg" in r.content
+    # A base that is not a plain web address is ignored, not embedded.
+    assert client.get(f"/api/qr/{token}", params={"base": "javascript:alert(1)"}).status_code == 200
+    monkeypatch.setenv("PUBLIC_URL", "https://public.example/")
+    assert client.get("/api/status").json()["public_url"] == "https://public.example"
+    assert client.get(f"/api/qr/{token}").status_code == 200
+
+
+def test_qr_code_needs_a_valid_link(client):
+    assert client.get("/api/qr/not-a-token").status_code == 404
+
+
+def test_register_export(client):
+    import csv, io
+    token = _sent_token(client)
+    client.post("/api/capture", json={"text": "Ramesh 700"})            # a draft stays out
+    client.post(f"/api/confirm/{token}/reply", json={"text": "yes"})
+    client.post(f"/api/confirm/{token}/reply", json={"text": "yes"})
+    r = client.get("/api/export.csv")
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    rows = list(csv.DictReader(io.StringIO(r.text.lstrip("\ufeff"))))
+    assert len(rows) == 1
+    assert rows[0]["worker"] == "Lakshmi" and rows[0]["wage"] == "600" and rows[0]["advance"] == "100"
+    assert rows[0]["status"] == "confirmed" and len(rows[0]["seal_hash"]) == 64
+    assert rows[0]["worker_reply"] == "yes"
+
+
+def test_register_export_neutralises_formulas(client):
+    from app.main import _cell
+    assert _cell("=SUM(A1)") == "'=SUM(A1)" and _cell("Lakshmi") == "Lakshmi" and _cell(None) == ""
+
+
+def test_hand_edits_are_checked_like_spoken_lines(client):
+    row = client.post("/api/capture", json={"text": "Lakshmi 600"}).json()["rows"][0]
+    path = f"/api/entries/{row['id']}"
+    assert client.patch(path, json={"wage": 10**30}).status_code == 422
+    assert client.patch(path, json={"wage": 2_000_000}).json() == {"error": "Amount is too large"}
+    assert client.patch(path, json={"wage": 600.5}).json() == {"error": "Enter whole rupees"}
+    # More taken off than earned: flagged, and cannot be sent until corrected.
+    assert client.patch(path, json={"advance": 900}).json()["flag"].startswith("Advance, deduction and cash")
+    assert client.post("/api/entries/send", json={"ids": [row["id"]]}).status_code == 422
+    assert client.patch(path, json={"advance": 100}).json()["flag"] == ""
+    assert client.post("/api/entries/send", json={"ids": [row["id"]]}).status_code == 200
+
+
+def test_oversized_input_is_refused_quickly(client):
+    r = client.post("/api/capture", json={"text": "Lakshmi 600 " * 5000})
+    assert r.status_code == 413 and "too long" in r.json()["error"]
+    assert client.post("/api/capture", json={"text": "Lakshmi 600", "contractor_id": 99}).status_code == 404
+    row = client.post("/api/capture", json={"text": "Ramesh 700"}).json()["rows"][0]
+    token = client.post("/api/entries/send", json={"ids": [row["id"]]}).json()["sent"][0]["token"]
+    assert client.post(f"/api/confirm/{token}/reply", json={"text": "yes " * 20000}).status_code == 200

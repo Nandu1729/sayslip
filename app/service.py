@@ -28,6 +28,7 @@ ALLOWED = {
 }
 MAX_UNCLEAR = 3        # ask, repeat twice, then stop
 MAX_CANNOT_TALK = 3
+MAX_AMOUNT = 1_000_000  # rupees; anything larger is a typing mistake, not a day's wage
 MONEY_FIELDS = ("wage", "advance", "deduction", "paid_today")
 
 _SHORT_CODE = re.compile(r"(\b(?:otp|pin|code)\b(?:\s+is\b)?[\s:=#-]+)\d{4,6}\b", re.I)
@@ -145,8 +146,13 @@ def edit_entry(entry_id: int, changes: dict) -> dict:
         e = get_entry(entry_id)
         if e["status"] not in ("draft", "disputed", "escalated", "needs_follow_up"):
             raise RuleError(f"A {e['status']} entry cannot be edited")
-        fields = {k: int(v) for k, v in changes.items()
+        wanted = {k: v for k, v in changes.items()
                   if k in MONEY_FIELDS + ("worker_id",) and v is not None}
+        if any(v != v or abs(v) > MAX_AMOUNT * 1000 for v in wanted.values()):
+            raise RuleError("Amount is too large", 422)
+        if any(v != int(v) for v in wanted.values()):
+            raise RuleError("Enter whole rupees", 422)
+        fields = {k: int(v) for k, v in wanted.items()}
         if changes.get("worker_name") is not None:
             if e["status"] != "draft":
                 raise RuleError("Only draft worker names can be changed", 422)
@@ -161,7 +167,13 @@ def edit_entry(entry_id: int, changes: dict) -> dict:
         if (changes.get("worker_name") is not None or changes.get("worker_id") is not None) and not fields.get("wage", e["wage"]):
             raise RuleError("Enter the worker's wage before confirming", 422)
         assignments = ", ".join(f"{k} = ?" for k in fields)
+        money = {f: fields.get(f, e[f]) for f in MONEY_FIELDS}
+        if any(v > MAX_AMOUNT for v in money.values()):
+            raise RuleError("Amount is too large", 422)
         flag = "" if worker_id is not None else e["flag"]
+        if money["wage"] and money["advance"] + money["deduction"] + money["paid_today"] > money["wage"]:
+            # A correction typed by hand gets the same check as a spoken line.
+            flag = "Advance, deduction and cash add up to more than the wage."
         db.run(f"UPDATE entries SET {assignments}, flag = ? WHERE id = ?", (*fields.values(), flag, entry_id))
         db.log(entry_id, "edited", json.dumps(fields))
         return get_entry(entry_id)
@@ -386,6 +398,30 @@ def dashboard() -> dict:
         dispute["contractor_names"] = localized_names(dispute["contractor_name"])
         del dispute["worker_aliases"]
     return {"contractors": contractors, "disputes": disputes}
+
+
+REGISTER_COLUMNS = ("day", "site", "contractor", "worker", "wage", "advance", "deduction",
+                    "paid_today", "status", "worker_reply", "sealed_at", "seal_hash")
+
+
+def register() -> list[dict]:
+    """Every wage line that was sent to a worker, oldest first, with its seal when it has one."""
+    rows = db.q("""SELECT e.id, e.day, c.site, c.name AS contractor, w.name AS worker,
+                          e.wage, e.advance, e.deduction, e.paid_today, e.status,
+                          s.record, s.sealed_at, s.seal_hash
+                   FROM entries e JOIN workers w ON w.id = e.worker_id
+                   JOIN contractors c ON c.id = e.contractor_id
+                   LEFT JOIN seals s ON s.entry_id = e.id
+                   WHERE e.status != 'draft' ORDER BY e.day, e.id""")
+    for row in rows:
+        record = row.pop("record")
+        if record:
+            row["worker_reply"] = json.loads(record)["reply"]
+        else:
+            dispute = db.one("SELECT reply_transcript FROM disputes WHERE entry_id = ? "
+                             "ORDER BY id DESC LIMIT 1", (row["id"],))
+            row["worker_reply"] = dispute["reply_transcript"] if dispute else ""
+    return rows
 
 
 def escalate() -> int:

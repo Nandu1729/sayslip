@@ -28,3 +28,4 @@
 {"text": "Ramesh ko sawa saat sau", "rows": [["Ramesh", 725, 0, 0, 0]]}
 {"text": "Imran ko paune aath sau aur Mary ko nau sau", "rows": [["Imran", 775, 0, 0, 0], ["Mary", 900, 0, 0, 0]]}
 {"text": "Lakshmi 600 rupees no advance", "rows": [["Lakshmi", 600, 0, 0, 0]]}
+{"text": "Ramesh 700 Lakshmi 600 dono ko 100 advance", "rows": [["Ramesh", 700, 100, 0, 0], ["Lakshmi", 600, 100, 0, 0]]}

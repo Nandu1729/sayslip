@@ -1,15 +1,15 @@
 # Sayslip
 
-**A wage receipt you can hear.** Built by Team NS for Round 2 of *India Runs on Voice* (Scaler × Wispr Flow), in the livelihoods and small business track. [Hackathon](https://hackos.scaler.com/wispr/)
+**A wage receipt you can hear.** Built by Team NS for *India Runs on Voice* (Scaler × Wispr Flow), in the livelihoods and small business track. [Hackathon](https://hackos.scaler.com/wispr/)
 
 A contractor keeps the construction site's wage register. When workers lack a copy they can understand, a later dispute over an advance or deduction is hard to resolve.
 
-[Pitch deck (PDF)](docs/pitch-deck.pdf) · [Demo script](docs/demo-script.md) · [Evaluation results](docs/eval.md)
+[Pitch deck (PDF)](docs/pitch-deck.pdf) · [Demo script](docs/demo-script.md) · [Evaluation results](docs/eval.md) · [Finale runbook](docs/finale-runbook.md)
 
 1. **The contractor dictates wages** in Hindi, Telugu, English, or a mix. A live transcript updates during recording. After stopping, the contractor reviews each name and amount and sends one wage call or the whole batch.
 2. **The worker opens a private link**, chooses a language for the browser-based call, and hears the wage after saying she can talk freely.
 3. **A clear yes confirms the wage.** Amounts above ₹1,000 require the worker to repeat the amount. A no opens a dispute for the contractor to correct and resend.
-4. **The builder sees** sealed, disputed and pending wage lines by contractor and can verify the seals.
+4. **The builder sees** sealed, disputed and pending wage lines by contractor, can verify the seals, and can download the register as a spreadsheet file.
 
 ## Run it
 
@@ -29,7 +29,7 @@ Use Chrome on desktop or Android for the voice demo. The first Docker build down
 4. On Ramesh's phone, choose **हिन्दी** and say "nahi, aath sau" after consent. The dispute appears for the contractor and the builder.
 5. Open **Builder** and tap **Verify all seals**.
 
-For two devices, serve the app over HTTPS so both browsers can use their microphones. Copy the private link from the sent row and open it on the worker’s device.
+For two devices, serve the app over HTTPS so both browsers can use their microphones. Each sent row has **Show QR**, **WhatsApp** and **Copy link** for getting the private link onto the worker’s phone. Set `PUBLIC_URL` when the app is reached through a tunnel. The [finale runbook](docs/finale-runbook.md) has the steps.
 
 ## What makes it trustworthy
 
@@ -38,7 +38,7 @@ For two devices, serve the app over HTTPS so both browsers can use their microph
 | A clear yes is required to seal. | `app/intents.py`, `app/service.py`, and the [40-case reply evaluation](docs/eval.md) |
 | Above ₹1,000 the worker must say the amount herself. "Yes" is not enough. | `service.reply`, `SAYBACK_LIMIT` |
 | The wage parser extracts amounts from the transcript and flags uncertain rows for review. | `app/normaliser.py`, `app/extraction.py` |
-| Unclear names and amounts require review before sending. | `app/extraction.py`, `service.edit_entry`, `service.send` |
+| Unclear names and amounts require review before sending. A hand edit that takes off more than the wage is flagged too. | `app/extraction.py`, `service.edit_entry`, `service.send` |
 | Sealed records are append-only and hash-chained (SHA-256). | `service.seal`, database triggers in `app/db.py`, `service.verify` |
 | Transcript storage and server-side live previews mask supported ID, OTP and account number patterns. | `service.redact`, `app/main.py` |
 | Amounts are shown to the worker only after she says she can talk freely. | `web/worker.html` |
@@ -65,6 +65,7 @@ All optional. See `.env.example`.
 | `SARVAM_API_KEY` | not set | Enables Sarvam for speech recognition and playback where configured. |
 | `DEMO_ROSTER_ONLY` | `1` | Limit new wage drafts to the demo roster. Set `0` to allow free-form names. |
 | `WHISPER_MODEL_PATH` | Docker model or `data/speech/dragonfly.bin` | Overrides the offline model path. Docker Compose supplies both the model and `whisper-cli`. A native install can put both in `data/speech/` and use FFmpeg from `PATH`. |
+| `PUBLIC_URL` | not set | The HTTPS address phones use to reach the app. Worker links and QR codes use it. |
 | `SAYBACK_LIMIT` | `1000` | Wages above this must be said back by the worker. |
 | `ESCALATION_HOURS` | `48` | Unfixed disputes older than this go to the builder. |
 | `LINK_TTL_HOURS` | `24` | How long a worker's private link is valid. |
@@ -91,7 +92,7 @@ python scripts/eval.py
 
 `scripts/eval.py` scores the pipeline on the sentences in `samples/` and writes [docs/eval.md](docs/eval.md) with numbers from that run, including a held-out set that was never used to tune the rules.
 
-The submission passes 233 automated tests without API keys or network access. The suite covers amount parsing, mixed-language transcripts, wage review and sending, worker replies, disputes, seal integrity, link expiry and the HTTP API.
+The project passes 257 automated tests without API keys or network access. The suite covers amount parsing, mixed-language transcripts, wage review and sending, worker replies, disputes, seal integrity, link expiry and the HTTP API.
 
 ## Layout
 
@@ -109,7 +110,7 @@ config/templates.json  the lines the worker hears, per language
 samples/            evaluation sentences and replies
 scripts/eval.py     the evaluation harness
 tests/              the test suite
-docs/               pitch deck and demo script
+docs/               pitch deck, demo script, evaluation results and finale runbook
 ```
 
 ## Limits of this prototype
@@ -117,7 +118,7 @@ docs/               pitch deck and demo script
 - One demo site with two contractors and five selectable demo workers. Worker access uses private, expiring links. The prototype has no login.
 - The lightweight Docker image used by the Render blueprint omits the offline model. Set a Sarvam key for mixed-language audio on that deployment.
 - The seal stores the worker’s reply transcript. Audio is processed for recognition. Wage calls run in the browser, with links for manual sharing.
-- Escalation appears in the builder view and the log. Automated SMS, WhatsApp and phone delivery are planned.
+- Escalation appears in the builder view and the log. The contractor shares each link by QR code, WhatsApp or copy. Automated SMS, WhatsApp and phone delivery are planned.
 - Mixed-language audio was checked with synthetic recordings in Chrome. Real-world recognition accuracy and field usability still need evaluation.
 
 Offline recognition uses [Dragonfly](https://huggingface.co/balasriharsha/dragonfly), a fine-tuned Whisper model, through [whisper.cpp](https://github.com/ggml-org/whisper.cpp).

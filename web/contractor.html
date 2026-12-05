@@ -33,6 +33,13 @@
   <div id="lists"></div>
 </main>
 
+<dialog id="qrBox" class="qr">
+  <h2 id="qrTitle"></h2>
+  <img id="qrImage" alt="QR" width="264" height="264">
+  <p id="qrLink" class="small muted"></p>
+  <p id="qrLocal" class="flag small hidden" data-i18n="qrLocal"></p>
+  <button id="qrClose" class="block"></button>
+</dialog>
 <script type="module">
 import * as V from "/static/voice.js";
 import { api, listen, canListen, status, esc, badge, toast, MIC_SVG } from "/static/voice.js";
@@ -47,7 +54,7 @@ const nameEdits = new Map();
 const pendingEdits = new Map();
 let ready = false, serverSpeech = false, micAvailable = true, processing = false, sending = false;
 let heard = {}, heardKey = "transcriptPlaceholder", liveTranscript = "";
-let lastJson;
+let lastJson, publicUrl = "";
 const microphoneLanguage = () => serverSpeech ? "auto" : getLanguage();
 mic.innerHTML = MIC_SVG + "<span></span>";
 
@@ -203,7 +210,7 @@ function editable(e) {
 const fixed = (e) => `<div class="card entry"><div><div class="name">${esc(workerName(e))}</div><div class="muted small">${esc(parts(e) || t("none"))}</div></div>
   <div class="rupee">${money(e.wage)}</div>
   <div class="actions">${badge(e.status)}
-  ${e.status === "sent" ? `<a class="btn small" target="_blank" rel="noopener" href="/worker/${e.token}">${phrase("openPhone", { name: workerName(e) })}</a><button class="small ghost" data-copy="${e.token}">${phrase("copy")}</button>` : ""}</div></div>`;
+  ${e.status === "sent" ? `<a class="btn small" target="_blank" rel="noopener" href="/worker/${e.token}">${phrase("openPhone", { name: workerName(e) })}</a><button class="small ghost" data-qr="${e.id}">${phrase("showQr")}</button><a class="btn small ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${t("shareText", { name: workerName(e) })} ${workerLink(e.token)}`)}">${phrase("whatsapp")}</a><button class="small ghost" data-copy="${e.token}">${phrase("copy")}</button>` : ""}</div></div>`;
 
 function draftBlocked(e) {
   return e.flag || !e.worker_id || !e.wage || nameEdits.has(e.id)
@@ -249,6 +256,30 @@ async function refresh() {
   lastJson = json;
   renderRows();
 }
+
+const localOnly = () => !publicUrl && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const workerLink = (token) => `${publicUrl || location.origin}/worker/${token}`;
+async function copyText(text) {
+  // The clipboard API only exists on HTTPS and localhost. Fall back for a phone on plain HTTP.
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const box = Object.assign(document.createElement("textarea"), { value: text });
+  document.body.append(box);
+  box.select();
+  const copied = document.execCommand("copy");
+  box.remove();
+  if (!copied) window.prompt(t("copy"), text);
+}
+function showQr(e) {
+  if (!e) return;
+  $("qrTitle").textContent = t("qrTitle", { name: workerName(e) });
+  $("qrImage").src = `/api/qr/${e.token}?base=${encodeURIComponent(publicUrl || location.origin)}`;
+  $("qrLink").textContent = workerLink(e.token);
+  $("qrLocal").classList.toggle("hidden", !localOnly());
+  $("qrClose").textContent = t("close");
+  $("qrBox").showModal();
+}
+$("qrClose").onclick = () => $("qrBox").close();
+$("qrBox").addEventListener("click", (event) => { if (event.target === $("qrBox")) $("qrBox").close(); });
 
 const act = async (fn) => {
   try { await fn(); } catch (error) { toast(message(error.message)); }
@@ -323,9 +354,10 @@ lists.addEventListener("click", (event) => {
   if (d.fix) act(async () => { await edit(d.fix, { wage: +d.amount }); announce((await send([+d.fix])).prompts); toast(t("fixed")); });
   if (d.resend) act(async () => { announce((await send([+d.resend])).prompts); toast(t("sentAgain")); });
   if (d.copy) act(async () => {
-    await navigator.clipboard.writeText(`${location.origin}/worker/${d.copy}`);
+    await copyText(workerLink(d.copy));
     toast(t("copied"));
   });
+  if (d.qr) showQr(entries.find((row) => row.id === +d.qr));
 });
 initLanguage({ onChange: () => { V.stopSpeaking(); renderCapture(); renderRows(); } });
 renderCapture();
@@ -335,6 +367,7 @@ try {
   contractors = settings.contractors;
   workers = settings.workers;
   demoRoster = settings.demo_roster;
+  publicUrl = settings.public_url || "";
   contractor = contractors[0].id;
   serverSpeech = ["sarvam", "local"].includes(settings.speech.active);
   micAvailable = V.secure && await canListen(microphoneLanguage());

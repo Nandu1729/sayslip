@@ -177,3 +177,14 @@ def test_every_amount_was_spoken():
     for row in rows(text):
         for field in ("wage", "advance", "deduction", "paid_today"):
             assert row[field] == 0 or row[field] in spoken
+
+
+def test_adjustment_for_both_reaches_the_worker_named_before():
+    from app import db
+    from app.extraction import extract_rows
+    rows = extract_rows("Ramesh 700 Lakshmi 600 dono ko 100 advance", db.selectable_workers())
+    assert [(r["worker_name"], r["wage"], r["advance"]) for r in rows] == [("Ramesh", 700, 100), ("Lakshmi", 600, 100)]
+    rows = extract_rows("Ramesh 700 advance 50, Lakshmi 600 both advance 100", db.selectable_workers())
+    assert rows[0]["advance"] == 50                     # an amount already said is never overwritten
+    rows = extract_rows("Lakshmi aur Ramesh dono ko 700", db.selectable_workers())
+    assert [(r["wage"], r["advance"]) for r in rows] == [(700, 0), (700, 0)]

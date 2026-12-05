@@ -15,6 +15,7 @@ services:
       SAYBACK_LIMIT: ${SAYBACK_LIMIT:-1000}
       ESCALATION_HOURS: ${ESCALATION_HOURS:-48}
       LINK_TTL_HOURS: ${LINK_TTL_HOURS:-24}
+      PUBLIC_URL: ${PUBLIC_URL:-}
     volumes:
       - sayslip-data:/data
     healthcheck:

@@ -74,6 +74,12 @@ input[type=text], input[type=number], select { font: inherit; min-height: 48px; 
 .count.ok b { color: var(--ok); } .count.bad b { color: var(--bad); }
 
 .toast { position: fixed; left: 16px; right: 16px; bottom: 16px; max-width: 688px; margin: 0 auto; background: var(--ink); color: #fff; padding: 14px 16px; border-radius: 14px; font-weight: 600; z-index: 10; }
+dialog.qr { border: 0; border-radius: 20px; padding: 20px; width: min(340px, calc(100vw - 32px)); text-align: center; color: var(--ink); }
+dialog.qr::backdrop { background: rgba(8, 20, 15, .6); }
+dialog.qr h2 { font-size: 19px; margin: 0 0 12px; }
+dialog.qr img { width: 100%; height: auto; border-radius: 12px; }
+dialog.qr p { overflow-wrap: anywhere; margin: 8px 0; padding: 0; }
+dialog.qr p.flag { padding: 8px 10px; border-radius: 10px; text-align: left; }
 .hidden { display: none !important; }
 details summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
 

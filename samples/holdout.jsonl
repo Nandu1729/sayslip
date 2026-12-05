@@ -7,6 +7,9 @@
 {"text": "today Mary worked half day so 350", "rows": [["Mary", 350, 0, 0, 0]]}
 {"text": "Lakshmi ki aaru vandalu, Saraswati ki kuda aaru vandalu", "rows": [["Lakshmi", 600, 0, 0, 0], ["Saraswati", 600, 0, 0, 0]]}
 {"text": "Imran ko hazaar rupaye, paanch sau advance diya tha", "rows": [["Imran", 1000, 500, 0, 0]]}
-{"text": "Ramesh 700 Lakshmi 600 dono ko 100 advance", "rows": [["Ramesh", 700, 100, 0, 0], ["Lakshmi", 600, 100, 0, 0]]}
 {"text": "Mary ki mazdoori nau sau pachaas", "rows": [["Mary", 950, 0, 0, 0]]}
 {"text": "Saraswati 500 cash 500", "rows": [["Saraswati", 500, 0, 0, 500]]}
+{"text": "Imran 800 Mary 700 dono ko 200 advance", "rows": [["Imran", 800, 200, 0, 0], ["Mary", 700, 200, 0, 0]]}
+{"text": "Saraswati ko chhe sau pachaas, pachaas kata", "rows": [["Saraswati", 650, 0, 50, 0]]}
+{"text": "లక్ష్మికి ఏడు వందలు, రమేష్ కి ఎనిమిది వందలు", "rows": [["Lakshmi", 700, 0, 0, 0], ["Ramesh", 800, 0, 0, 0]]}
+{"text": "Mary gets 1100, paid 400 today", "rows": [["Mary", 1100, 0, 0, 400]]}

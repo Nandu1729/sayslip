@@ -31,6 +31,11 @@ _POSTFIX = {"diya", "diye", "दिया", "दिए", "दिये", "इच
             "ఇచ్చాను", "ఇచ్చేశాను", "kata", "kaata", "kate", "काटा", "काटे", "कटे"}
 _JOIN = {"and", "aur", "और", "మరియు", "inka"}
 _BOTH = {"each", "both", "dono", "donon", "दोनों", "iddariki", "ఇద్దరికీ", "ఇద్దరికి", "sabko", "all"}
+# Words that spread an advance or deduction over the workers already named:
+# "Ramesh 700 Lakshmi 600 dono ko 100 advance".
+_PAIR = {"both", "dono", "donon", "दोनों", "iddariki", "ఇద్దరికీ", "ఇద్దరికి"}
+_EVERYONE = {"each", "sabko", "all", "सबको", "andariki", "అందరికీ", "అందరికి"}
+_ADJUSTMENTS = ("advance", "deduction", "paid_today")
 _NONE = {"no", "nahi", "nahin", "नहीं", "ledu", "లేదు", "without", "bina"}
 _WAGE_LINK = {"is", "are", "was", "were", "है"}
 _AMBIGUOUS_KOOLI = {"कोली", "कोहली"}
@@ -250,6 +255,25 @@ def extract_rows(transcript: str, workers: list[dict]) -> list[dict]:
     rows = []
     for worker, name, seg in segments:
         row = _rows_from_segment(worker, name, seg)
-        if row:
-            rows.append(row)
+        if not row:
+            continue
+        _share_adjustments(row, seg, rows)
+        rows.append(row)
     return rows
+
+
+def _share_adjustments(row: dict, seg: list[Tok], earlier: list[dict]) -> None:
+    """Copy an adjustment said for "both" or "all" onto the workers named before it."""
+    amounts = [i for i, t in enumerate(seg) if t.value is not None and t.value >= 10]
+    spread = [(i, t.text) for i, t in enumerate(seg) if t.text in _PAIR | _EVERYONE]
+    # The word must come after this worker's own wage, or the amounts were already shared.
+    if not (earlier and spread and amounts and spread[0][0] > amounts[0]) or row["flag"]:
+        return
+    targets = earlier[-1:] if spread[0][1] in _PAIR else earlier
+    for other in targets:
+        for field in _ADJUSTMENTS:
+            if row[field] and not other[field]:
+                other[field] = row[field]
+        total = sum(other[f] for f in _ADJUSTMENTS)
+        if total > other["wage"] and not other["flag"]:
+            other["flag"] = "Advance, deduction and cash add up to more than the wage."

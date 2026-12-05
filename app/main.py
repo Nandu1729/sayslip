@@ -1,10 +1,15 @@
 """Sayslip: a voice-first wage receipt. HTTP routes only; rules live in service.py."""
 from __future__ import annotations
 
+import csv
+import io
+import os
+import re
 from pathlib import Path
 from typing import Literal
 
 import httpx
+import segno
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +22,8 @@ from .service import RuleError
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 Language = Literal["en", "hi", "te"]
+MAX_CAPTURE_CHARS = 6000     # several minutes of dictation; longer input is not a wage sentence
+MAX_REPLY_CHARS = 500
 app = FastAPI(title="Sayslip")
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
@@ -76,12 +83,12 @@ class CaptureIn(BaseModel):
 
 
 class EditIn(BaseModel):
-    worker_id: int | None = None
-    worker_name: str | None = None
-    wage: int | None = None
-    advance: int | None = None
-    deduction: int | None = None
-    paid_today: int | None = None
+    worker_id: int | None = Field(None, ge=0, le=2**31)
+    worker_name: str | None = Field(None, max_length=120)
+    wage: float | None = None
+    advance: float | None = None
+    deduction: float | None = None
+    paid_today: float | None = None
 
 
 class SendIn(BaseModel):
@@ -109,6 +116,15 @@ def _prompts(entries: list[dict]) -> dict[str, str]:
     return {lang: service.readback(entries, lang) for lang in ("en", "hi", "te")}
 
 
+_ORIGIN = re.compile(r"https?://[A-Za-z0-9.\-]{1,200}(:\d{1,5})?")
+
+
+def _public_url() -> str:
+    """The address phones should use to reach this app, when the operator has set one."""
+    url = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
+    return url if url.startswith(("http://", "https://")) else ""
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True}
@@ -120,6 +136,7 @@ def status():
             "sayback_limit": service.setting("SAYBACK_LIMIT", 1000),
             "escalation_hours": service.setting("ESCALATION_HOURS", 48),
             "demo_roster": db.demo_roster(),
+            "public_url": _public_url(),
             "workers": [{"id": w["id"], "name": w["name"], "lang": w["lang"],
                          "names": localized_names(w["name"], tuple(w["aliases"]))} for w in db.selectable_workers()],
             "contractors": [{**c, "names": localized_names(c["name"])}
@@ -128,6 +145,10 @@ def status():
 
 @app.post("/api/capture")
 def capture(body: CaptureIn):
+    if len(body.text) > MAX_CAPTURE_CHARS:
+        raise RuleError("That was too long. Say the wages in smaller groups.", 413)
+    if not db.one("SELECT id FROM contractors WHERE id = ?", (body.contractor_id,)):
+        raise RuleError("Contractor not found", 404)
     captured = service.capture(body.text, body.contractor_id)
     demo = db.demo_roster()
     described = [e for e in captured if e["wage"] and (e["worker_name"] or demo)]
@@ -183,7 +204,7 @@ def confirm(token: str, lang: Language | None = None):
 
 @app.post("/api/confirm/{token}/reply")
 def confirm_reply(token: str, body: ReplyIn):
-    return service.reply(token, body.text, body.lang)
+    return service.reply(token, body.text[:MAX_REPLY_CHARS], body.lang)
 
 
 @app.get("/api/balance/{worker_id}")
@@ -204,6 +225,41 @@ def escalate():
 @app.get("/api/verify")
 def verify():
     return service.verify()
+
+
+@app.get("/api/qr/{token}")
+def qr(token: str, request: Request, base: str = ""):
+    """A QR code for one worker's private link, so a second phone can open the wage call."""
+    service.entry_by_token(token)
+    # The page passes its own address, which is right even behind a tunnel or proxy.
+    if not _ORIGIN.fullmatch(base):
+        base = str(request.base_url).rstrip("/")
+    base = _public_url() or base
+    out = io.BytesIO()
+    segno.make(f"{base}/worker/{token}", error="m").save(out, kind="svg", scale=8, border=3,
+                                                         dark="#0b1f17", light="#ffffff")
+    return Response(out.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/export.csv")
+def export():
+    """The wage register as a spreadsheet file: every sent line with its seal."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    rows = service.register()
+    writer.writerow(service.REGISTER_COLUMNS)
+    for row in rows:
+        writer.writerow([_cell(row[c]) for c in service.REGISTER_COLUMNS])
+    return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="sayslip-register.csv"',
+                             "Cache-Control": "no-store"})
+
+
+def _cell(value) -> str | int:
+    # Spreadsheet programs run cells that start with these characters as formulas.
+    if isinstance(value, str) and value[:1] in "=+-@\t\r":
+        return "'" + value
+    return "" if value is None else value
 
 
 @app.post("/api/demo/reset")
