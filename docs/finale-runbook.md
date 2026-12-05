@@ -60,7 +60,7 @@ Follow [demo-script.md](demo-script.md). The order that lands best in a room:
 | Microphone button says speech is unavailable | Check the address is `localhost` or HTTPS, and that Chrome has microphone permission. |
 | The microphone stays on “Transcribing…” | The offline recognizer is slow on this computer. Docker Desktop, Settings, Resources: give it at least 4 CPUs and 6 GB of memory, then restart. `docker compose logs` prints how long each recording took. After 30 seconds the page uses the browser’s own text instead, and later recordings use the browser recognizer in the page language. |
 | The room is too loud for recognition | Use the headset. If it still mishears, correct the draft row by hand: that is the product working as designed. Sample sentences and typed entry are under **No microphone?** |
-| The phone cannot open the link | The QR dialog warns when the address is `localhost`. Set `PUBLIC_URL` to the tunnel address, or use Option C. |
+| The phone cannot open the link | Open the contractor page at `https://<laptop address>:8443` and show the QR again. Check both are on the same Wi-Fi, or use the phone hotspot. |
 | Hindi or Telugu audio does not play on a phone | Tap **Play again**. The written prompt and reply buttons still work. |
 | A worker link says it has expired | Links last 24 hours. Tap **Read again to …** on the contractor screen for a fresh one. |
 | The ledger has old rows | Home page, **Reset demo data**. |
