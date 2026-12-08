@@ -1,4 +1,4 @@
-# Finale runbook (Round 3, in person, 13 December)
+# Finale runbook (in person, 13 December)
 
 The hackathon page says shortlisted teams build and demo in person in front of Wispr leadership, AI founders and investors. This page is the checklist for that day. Nothing here needs an API key.
 
@@ -20,7 +20,21 @@ The hackathon page says shortlisted teams build and demo in person in front of W
    docker compose up
    ```
 
-3. Open [localhost:8000](http://localhost:8000). On the home page, use **Reset demo data** so the ledger starts empty.
+3. Open [localhost:8000](http://localhost:8000). On the home page, open **Demo tools**, tap **Reset demo data** and type `RESET`. Then tap **Add sample past days** so each worker has a wage history to show.
+
+   Reset keeps a backup copy first. If you reset by mistake, put the last copy back:
+
+   ```bash
+   docker compose exec sayslip python -m app.backup restore
+   ```
+
+   To see all saved copies:
+
+   ```bash
+   docker compose exec sayslip python -m app.backup list
+   ```
+
+   To lock reset completely during the demo, start it with `ALLOW_DEMO_RESET=0 docker compose up`.
 4. Charge the laptop and both phones. Bring a wired headset or a small speaker: the room will be loud, and the recognizer hears a close microphone far better.
 5. Keep the submitted video downloaded on the laptop as a backup.
 
@@ -45,13 +59,15 @@ A `cloudflared tunnel --url http://localhost:8000` address also works, with `PUB
 
 ## The three-minute demo
 
-Follow [demo-script.md](demo-script.md). The order that lands best in a room:
+Follow [demo-script.md](demo-script.md). The final order:
 
 1. Contractor dictates three workers in mixed Hindi, Telugu and English. Show the live transcript and the draft rows.
-2. Send. Show the QR code. A judge scans it and becomes the worker.
-3. The judge chooses a language, says yes to hear the wage, then says "no, eight hundred". The dispute appears on the contractor screen within three seconds.
-4. Contractor taps **Change to ₹800 and read again**. The judge confirms. The line seals.
+2. Send. Show the QR code on Ramesh's row. A judge scans it on their own phone and becomes the worker.
+3. The judge chooses a language, says "haan" to hear the wage, then says "nahi, aath sau". The dispute appears on the contractor screen within a few seconds.
+4. Contractor taps **Change to ₹800 and read again**, then **Show QR** again: the fix goes out as a new link and the old one closes. The judge scans it and says yes. The line seals, and the judge's phone shows **Your wage days**: past sealed days, the fixed dispute and the balance.
 5. Builder screen: counts by contractor, **Verify all seals**, **Download register**.
+
+If the network or microphone fails, switch to the one-minute backup in [demo-script.md](demo-script.md#one-minute-backup-network-or-microphone-fails) without apologising for long.
 
 ## If something goes wrong
 
@@ -63,7 +79,9 @@ Follow [demo-script.md](demo-script.md). The order that lands best in a room:
 | The phone cannot open the link | Open the contractor page at `https://<laptop address>:8443` and show the QR again. Check both are on the same Wi-Fi, or use the phone hotspot. |
 | Hindi or Telugu audio does not play on a phone | Tap **Play again**. The written prompt and reply buttons still work. |
 | A worker link says it has expired | Links last 24 hours. Tap **Read again to …** on the contractor screen for a fresh one. |
-| The ledger has old rows | Home page, **Reset demo data**. |
+| The ledger has old rows | Home page, **Demo tools**, **Reset demo data**, type `RESET`. Then **Add sample past days**. |
+| Data was reset by mistake | `docker compose exec sayslip python -m app.backup restore` puts back the copy taken just before the reset. |
+| The worker page shows no wage history | Tap **Add sample past days** on the home page before the demo. History appears once the call is finished. |
 
 ## Questions judges are likely to ask
 
@@ -71,4 +89,8 @@ Follow [demo-script.md](demo-script.md). The order that lands best in a room:
 - **How do you know it works?** `python scripts/eval.py` writes [eval.md](eval.md): tuned and held-out wage sentences, 40 worker replies, and zero sealed lines without a clear yes.
 - **What stops the contractor changing a sealed wage?** Seals are append-only, chained with SHA-256, and the database refuses edits. The builder can re-verify at any time.
 - **What about a worker who is pressured?** Amounts are read only after she says she can talk freely, and wages above ₹1,000 must be said back by her.
-- **What is not built yet?** Login, automatic phone or WhatsApp delivery, stored reply audio, and field testing with real workers. Hindi and Telugu lines still need a native review.
+- **Who pays?** A proposal, to be tested in the pilot: the builder pays a flat fee per site (₹2,999 a month up to 100 workers); contractors and workers use it free. See the pitch deck.
+- **What about contractors who do not use apps?** Planned: they send a WhatsApp voice note, and workers without smartphones get an automatic phone call. Today the call opens from a link, QR code or WhatsApp share.
+- **What if someone lies on purpose?** A worker disputes by voice and her amount is stored; unfixed disputes go to the builder after 48 hours; sealed lines cannot be edited without Verify catching it. Planned: stored reply audio, each worker's agreed rate, and random check calls.
+- **What happens when many workers confirm at once?** Each reply and seal runs in one database transaction, and a test confirms 16 workers at the same moment and then passes Verify.
+- **What is not built yet?** Login, automatic phone or WhatsApp delivery, stored reply audio, and field testing with real workers. Hindi and Telugu lines still need a native review. The post-finale roadmap: phone number login with a one-time code, workers with phone numbers, **Request a call**, and paid subscriptions.

@@ -18,6 +18,7 @@ services:
       ESCALATION_HOURS: ${ESCALATION_HOURS:-48}
       LINK_TTL_HOURS: ${LINK_TTL_HOURS:-24}
       PUBLIC_URL: ${PUBLIC_URL:-}
+      ALLOW_DEMO_RESET: ${ALLOW_DEMO_RESET:-1}
     volumes:
       - sayslip-data:/data
     healthcheck:

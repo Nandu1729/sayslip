@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db, service, speech
+from . import backup, db, service, speech
 from .local_speech import SpeechUnavailable
 from .names import localized_names
 from .service import RuleError
@@ -206,8 +206,12 @@ def capture(body: CaptureIn):
 
 
 @app.get("/api/entries")
-def entries(contractor_id: int = 1):
-    rows = db.q("SELECT id FROM entries WHERE contractor_id = ? ORDER BY id DESC LIMIT 100", (contractor_id,))
+def entries(contractor_id: int = 1, current: bool = False):
+    # `current`: today's lines plus anything from earlier days that still needs action.
+    # Sealed lines from past days stay in the builder view, history and export.
+    where = "contractor_id = ?" + (" AND (day >= ? OR status != 'confirmed')" if current else "")
+    args = (contractor_id, db.today()) if current else (contractor_id,)
+    rows = db.q(f"SELECT id FROM entries WHERE {where} ORDER BY id DESC LIMIT 100", args)
     out = []
     for r in rows:
         e = _public(service.get_entry(r["id"]))
@@ -254,6 +258,11 @@ def confirm(token: str, lang: Language | None = None):
 @app.post("/api/confirm/{token}/reply")
 def confirm_reply(token: str, body: ReplyIn):
     return service.reply(token, body.text[:MAX_REPLY_CHARS], body.lang)
+
+
+@app.get("/api/confirm/{token}/history")
+def confirm_history(token: str, lang: Language | None = None):
+    return service.history(token, lang)
 
 
 @app.get("/api/balance/{worker_id}")
@@ -311,10 +320,27 @@ def _cell(value) -> str | int:
     return "" if value is None else value
 
 
+@app.post("/api/demo/history")
+def demo_history():
+    """Fill in sealed past days for the demo workers, to show the worker's wage history."""
+    if not db.demo_roster():
+        raise RuleError("Sample days are only for the demo roster", 403)
+    return {"added": service.seed_demo_history()}
+
+
+class ResetIn(BaseModel):
+    confirm: str = ""
+
+
 @app.post("/api/demo/reset")
-def reset():
-    db.reset()
-    return {"ok": True}
+def reset(body: ResetIn | None = None):
+    """Wipe the demo data. Needs the word RESET, and keeps a backup copy first."""
+    if os.environ.get("ALLOW_DEMO_RESET", "1") == "0":
+        raise RuleError("Reset is turned off on this server", 403)
+    if not body or body.confirm.strip().upper() != "RESET":
+        raise RuleError("Type RESET to confirm", 422)
+    saved = backup.backup("before-reset")
+    return {"ok": True, "removed": db.reset(), "backup": saved.name}
 
 
 @app.post("/api/stt")

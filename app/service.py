@@ -88,7 +88,7 @@ def capture(transcript: str, contractor_id: int, day: str | None = None) -> list
     transcript = redact(transcript).strip()
     if not transcript:
         raise RuleError("Nothing was heard. Hold the button and speak.", 422)
-    day = day or db.now().date().isoformat()
+    day = day or db.today()
     out = []
     seen_workers = set()
     rows = extract_rows(transcript, db.selectable_workers(), by_sound=db.demo_roster())
@@ -188,9 +188,10 @@ def edit_entry(entry_id: int, changes: dict) -> dict:
 
 
 def delete_draft(entry_id: int) -> None:
-    if get_entry(entry_id)["status"] != "draft":
-        raise RuleError("Only drafts can be deleted")
-    db.run("DELETE FROM entries WHERE id = ?", (entry_id,))
+    with db.transaction():
+        if get_entry(entry_id)["status"] != "draft":
+            raise RuleError("Only drafts can be deleted")
+        db.run("DELETE FROM entries WHERE id = ?", (entry_id,))
 
 
 def send(entry_ids: list[int]) -> list[dict]:
@@ -270,6 +271,75 @@ def entry_by_token(token: str) -> dict:
     return get_entry(row["id"])
 
 
+HISTORY_DAYS = 30
+
+
+def history(token: str, lang: str | None = None) -> dict:
+    """The worker's own wage days with this contractor: sealed, disputed and waiting.
+
+    Only shown after the current call has ended, so amounts are never on screen before
+    the worker has said she can talk freely.
+    """
+    e = entry_by_token(token)
+    if e["status"] == "sent":
+        raise RuleError("Finish the call first", 409)
+    lang = lang or e["worker_lang"]
+    days = db.q("""SELECT e.id, e.day, e.wage, e.advance, e.deduction, e.paid_today, e.status,
+                          (SELECT d.claimed_amount FROM disputes d WHERE d.entry_id = e.id
+                           ORDER BY d.id DESC LIMIT 1) AS claimed_amount
+                   FROM entries e
+                   WHERE e.worker_id = ? AND e.contractor_id = ? AND e.status != 'draft'
+                   ORDER BY e.day DESC, e.id DESC LIMIT ?""",
+                (e["worker_id"], e["contractor_id"], HISTORY_DAYS))
+    sealed = [d for d in days if d["status"] == "confirmed"]
+    owed = sum(d["wage"] - d["advance"] - d["deduction"] - d["paid_today"] for d in sealed)
+    return {
+        "worker_names": worker_names(e),
+        "days": [{k: v for k, v in d.items() if k != "id"} | {"current": d["id"] == e["id"]} for d in days],
+        "sealed_days": len(sealed),
+        "sealed_total": sum(d["wage"] for d in sealed),
+        "disputed_days": sum(d["status"] in ("disputed", "escalated") for d in days),
+        "owed": owed,
+        "say": line(lang, "balance", balance=max(owed, 0)),
+    }
+
+
+def seed_demo_history(contractor_id: int = 1, days: int = 6) -> int:
+    """Past wage days for the demo workers, made through the real flow.
+
+    Every line is sent, answered and sealed the normal way, so Verify still passes. One
+    day shows a dispute the contractor fixed. Days that already have a line are skipped.
+    """
+    from datetime import date
+    workers = [w for w in db.selectable_workers() if w["name"].casefold() in db.DEMO_NAMES][:5]
+    rates = [600, 700, 550, 800, 900]
+    today = date.fromisoformat(db.today())
+    added = 0
+    with db.transaction():
+        for back in range(days, 0, -1):
+            day = (today - timedelta(days=back)).isoformat()
+            for i, worker in enumerate(workers):
+                if db.one("SELECT id FROM entries WHERE worker_id=? AND day=? AND contractor_id=?",
+                          (worker["id"], day, contractor_id)):
+                    continue
+                advance = 100 if (back + i) % 3 == 0 else 0
+                entry_id = db.run(
+                    "INSERT INTO entries (contractor_id, worker_id, day, wage, advance, transcript, created_at) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (contractor_id, worker["id"], day, rates[i % len(rates)], advance,
+                     "sample past day", db.iso()))
+                [line] = send([entry_id])
+                reply(line["token"], "yes")
+                if back == 3 and i == 1:
+                    reply(line["token"], "nahi, aath sau")
+                    edit_entry(entry_id, {"wage": 800})
+                    [line] = send([entry_id])
+                    reply(line["token"], "yes")
+                reply(line["token"], "yes")
+                added += 1
+    return added
+
+
 def balance(worker_id: int) -> int:
     """Money still owed to the worker across her sealed wage days."""
     row = db.one("SELECT COALESCE(SUM(wage - advance - deduction - paid_today), 0) AS b "
@@ -278,7 +348,16 @@ def balance(worker_id: int) -> int:
 
 
 def reply(token: str, text: str, lang: str | None = None) -> dict:
-    """One spoken reply from the worker. Returns what to say next."""
+    """One spoken reply from the worker. Returns what to say next.
+
+    The whole reply is one transaction: two replies to the same line, or replies from
+    several workers at once, are applied one after another, never interleaved.
+    """
+    with db.transaction():
+        return _reply(token, text, lang)
+
+
+def _reply(token: str, text: str, lang: str | None) -> dict:
     e = entry_by_token(token)
     lang = lang or e["worker_lang"]
     text = redact(text).strip()
@@ -355,7 +434,16 @@ def seal_hash(record: dict) -> str:
 
 
 def seal(e: dict, reply_text: str) -> str:
-    """Seal a confirmed line. Each seal includes the hash of the one before it."""
+    """Seal a confirmed line. Each seal includes the hash of the one before it.
+
+    Reading the previous hash and writing the new seal happen in one transaction,
+    so two lines sealed at the same moment can never chain to the same parent.
+    """
+    with db.transaction():
+        return _seal(e, reply_text)
+
+
+def _seal(e: dict, reply_text: str) -> str:
     last = db.one("SELECT seal_hash FROM seals ORDER BY id DESC LIMIT 1")
     record = {"entry_id": e["id"], "worker_id": e["worker_id"],
               "contractor_id": e["contractor_id"], "day": e["day"],
@@ -436,6 +524,11 @@ def register() -> list[dict]:
 
 def escalate() -> int:
     """Send disputes the contractor has ignored up to the builder."""
+    with db.transaction():
+        return _escalate()
+
+
+def _escalate() -> int:
     cutoff = db.iso(db.now() - timedelta(hours=setting("ESCALATION_HOURS", 48)))
     n = 0
     for d in db.q("SELECT * FROM disputes WHERE status = 'open' AND created_at <= ?", (cutoff,)):

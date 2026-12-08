@@ -250,7 +250,7 @@ function renderRows() {
 
 async function refresh() {
   const requestedContractor = contractor;
-  const data = await api(`/api/entries?contractor_id=${requestedContractor}`);
+  const data = await api(`/api/entries?contractor_id=${requestedContractor}&current=true`);
   if (requestedContractor !== contractor || document.activeElement?.matches("#lists input, #lists select")) return;
   const json = JSON.stringify(data.entries);
   if (json === lastJson) return;
@@ -351,6 +351,10 @@ lists.addEventListener("click", (event) => {
   const d = button.dataset;
   if (button.id === "send") sendDrafts(entries.filter((e) => e.status === "draft").map((e) => e.id));
   if (d.sendOne) sendDrafts([+d.sendOne]);
+  if (d.del) {
+    const entry = entries.find((row) => row.id === +d.del);
+    if (entry && !confirm(t("removeAsk", { name: workerName(entry) || "?", amount: money(entry.wage) }))) return;
+  }
   if (d.del) saveDraftEdit(+d.del, async () => {
     await api(`/api/entries/${d.del}`, { method: "DELETE" });
     nameEdits.delete(+d.del);

@@ -325,10 +325,26 @@ def test_sarvam_transcribes_full_recording_after_duration_error(client, monkeypa
     assert frame_counts == [25 * 16000, 6 * 16000]
 
 
-def test_reset(client):
+def test_reset_needs_the_word_reset_and_keeps_a_backup(client, tmp_path, monkeypatch):
+    from app import backup
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path))
     client.post("/api/capture", json={"text": "Lakshmi 600"})
-    client.post("/api/demo/reset")
+    # A stray request, an empty body or the wrong word deletes nothing.
+    for body in (None, {}, {"confirm": "yes"}):
+        r = client.post("/api/demo/reset", json=body) if body is not None else client.post("/api/demo/reset")
+        assert r.status_code == 422
+    assert len(client.get("/api/entries").json()["entries"]) == 1
+    r = client.post("/api/demo/reset", json={"confirm": "RESET"}).json()
+    assert r["removed"] == 1 and r["backup"].startswith("sayslip-")
     assert client.get("/api/entries").json()["entries"] == []
+    # The backup can be put back.
+    backup.restore(tmp_path / r["backup"])
+    assert len(client.get("/api/entries").json()["entries"]) == 1
+
+
+def test_reset_can_be_turned_off(client, monkeypatch):
+    monkeypatch.setenv("ALLOW_DEMO_RESET", "0")
+    assert client.post("/api/demo/reset", json={"confirm": "RESET"}).status_code == 403
 
 
 def _sent_token(client):

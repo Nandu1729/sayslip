@@ -33,16 +33,24 @@
     <p class="muted small" data-i18n="voiceTip"></p>
   </div>
   <div class="card">
-    <div class="row"><div class="grow"><h2 style="font-size:19px" data-i18n="status">Status</h2><div id="status" class="muted small"></div></div>
-    <button id="reset" class="small ghost" data-i18n="reset">Reset demo data</button></div>
+    <h2 style="font-size:19px" data-i18n="status">Status</h2><div id="status" class="muted small"></div>
   </div>
+  <details class="card">
+    <summary data-i18n="demoTools">Demo tools</summary>
+    <p class="muted small" data-i18n="sampleDaysNote"></p>
+    <p class="muted small" data-i18n="resetNote"></p>
+    <div class="row" style="flex-wrap:wrap">
+      <button id="sampleDays" class="small ghost" data-i18n="sampleDays">Add sample past days</button>
+      <button id="reset" class="small ghost danger" data-i18n="reset">Reset demo data</button>
+    </div>
+  </details>
   <p class="muted small" data-i18n="event"></p>
 </main>
 <script type="module">
 import { api, esc, status, toast } from "/static/voice.js";
 import { displayName, initLanguage, message, money, t } from "/static/i18n.js";
 const $ = (id) => document.getElementById(id);
-let settings, sent = [];
+let settings, sent = [], lines = 0;
 function render() {
   if (settings) {
     const sp = settings.speech;
@@ -60,13 +68,25 @@ render();
 async function refresh() {
   settings = await status();
   const results = await Promise.all(settings.contractors.map((c) => api(`/api/entries?contractor_id=${c.id}`)));
-  sent = results.flatMap((r) => r.entries).filter((e) => e.status === "sent");
+  const all = results.flatMap((r) => r.entries);
+  lines = all.length;
+  sent = all.filter((e) => e.status === "sent");
   render();
 }
-$("reset").onclick = async () => {
-  if (!confirm(t("resetAsk"))) return;
+$("sampleDays").onclick = async () => {
   try {
-    await api("/api/demo/reset", { method: "POST" });
+    const r = await api("/api/demo/history", { method: "POST" });
+    toast(t("sampleDaysDone", { n: r.added }));
+    await refresh();
+  } catch (error) { toast(message(error.message)); }
+};
+$("reset").onclick = async () => {
+  // Typing a word, not a click, so a stray tap during the demo cannot wipe anything.
+  const typed = prompt(t("resetAsk", { n: lines }));
+  if (typed === null) return;
+  if (typed.trim().toUpperCase() !== "RESET") return toast(t("resetCancelled"));
+  try {
+    await api("/api/demo/reset", { method: "POST", body: { confirm: "RESET" } });
     toast(t("resetDone"));
     await refresh();
   } catch (error) { toast(message(error.message)); }

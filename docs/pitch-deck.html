@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Sayslip · Pitch deck · Team NS</title>
+<html lang="en"><head><meta charset="utf-8"><title>Sayslip · Finale pitch deck · Team NS</title>
 <style>
 @page { size: 13.333in 7.5in; margin: 0; }
 * { box-sizing: border-box; }
@@ -18,6 +18,7 @@ p { margin: 0 0 12px; max-width: 30em; } ul, ol { margin: 0; padding-left: 1.1em
 .big { font-size: 38px; font-weight: 800; color: #0b5d4b; line-height: 1; display: block; margin-bottom: 6px; }
 table { border-collapse: collapse; width: 100%; font-size: 19px; background: #fff; border-radius: 12px; overflow: hidden; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e3e6ec; vertical-align: top; } th { background: #e2f5ec; }
+table.tight { font-size: 17px; } table.tight td, table.tight th { padding: 7px 12px; }
 .foot { position: absolute; left: .8in; right: .8in; bottom: .22in; font-size: 13px; color: #5b6577; display: flex; justify-content: space-between; }
 .dark .foot { color: #bfe8d8; } .src { font-size: 14px; color: #5b6577; margin-top: 14px; max-width: none; }
 a { color: #0b5d4b; text-underline-offset: .15em; }
@@ -27,7 +28,7 @@ q { font-style: italic; }
 </style></head><body>
 
 <section class="dark">
-  <div class="k">India Runs on Voice · Round 2 · Livelihoods and small business</div>
+  <div class="k">India Runs on Voice · Finale, 13 December 2026 · Small business track</div>
   <h1>Sayslip<br>A wage receipt you can hear.</h1>
   <p style="font-size:26px;max-width:26em">Construction contractors dictate wages. Workers hear their own wage in the language they choose and can confirm or dispute it by voice.</p>
   <p style="margin-top:30px">Nanda Kishore Arra and Lokasani Sai Sree, Team NS</p>
@@ -82,6 +83,22 @@ q { font-style: italic; }
 </section>
 
 <section>
+  <div class="k">2 · The solution · When someone lies on purpose</div>
+  <h2>Lying is possible. Getting away with it is harder.</h2>
+  <table class="tight">
+    <tr><th style="width:30%">Situation</th><th>What Sayslip does</th><th style="width:13%">Status</th></tr>
+    <tr><td>The contractor enters less than he owes</td><td>The worker hears the amount and says “no, eight hundred”. Her claimed amount is stored with the line, and nothing is sealed.</td><td>Built</td></tr>
+    <tr><td>The contractor ignores the dispute</td><td>Unfixed disputes go to the builder after 48 hours, with both versions side by side.</td><td>Built</td></tr>
+    <tr><td>Someone edits a wage after it is sealed</td><td>The database refuses the edit, and the builder’s Verify finds any change through the SHA-256 chain.</td><td>Built</td></tr>
+    <tr><td>The worker is pressured to say yes</td><td>The call first asks if she can talk freely. Above ₹1,000 she must say the amount herself.</td><td>Built</td></tr>
+    <tr><td>The worker claims more than agreed</td><td>Each worker’s agreed daily rate is stored, and claims far from it are marked for the builder.</td><td>Planned</td></tr>
+    <tr><td>“That was not my voice”</td><td>The reply audio is stored with the seal, not only the transcript.</td><td>Planned</td></tr>
+    <tr><td>A pattern of quiet disputes</td><td>The builder’s team places random check calls to a sample of workers each week.</td><td>Planned</td></tr>
+  </table>
+  <div class="foot"><span>Sayslip · Team NS</span><span>5</span></div>
+</section>
+
+<section>
   <div class="k">3 · Who it is for</div>
   <h2>Workers, contractors and builders</h2>
   <div class="cols3">
@@ -94,12 +111,12 @@ q { font-style: italic; }
     <div class="box"><span class="big">2.6 crore+</span>building and construction workers registered on e-Shram, reported in March 2023.</div>
   </div>
   <p class="src">These registration counts can overlap. <a href="https://www.pib.gov.in/Pressreleaseshare.aspx?PRID=1911291&amp;lang=2&amp;reg=48">Ministry of Labour and Employment, 27 March 2023</a></p>
-  <div class="foot"><span>Sayslip · Team NS</span><span>5</span></div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>6</span></div>
 </section>
 
 <section>
   <div class="k">3 · Who it is for · Addressable market</div>
-  <h2>Initial market and pricing hypothesis</h2>
+  <h2>Initial market</h2>
   <div class="cols">
     <div>
       <p><b>First sites.</b> Residential and commercial construction in Hyderabad, where workers and supervisors may use Telugu, Hindi and English in the same conversation.</p>
@@ -109,14 +126,56 @@ q { font-style: italic; }
     <div class="box">
       <h3>What the pilot needs to test</h3>
       <ul>
-        <li>A flat monthly fee per site, paid by the builder.</li>
-        <li>Free access for workers and contractors.</li>
-        <li>Willingness to pay alongside changes in payout time and dispute resolution at three pilot sites.</li>
+        <li>Whether builders pay for fewer wage disputes and a record they can check.</li>
+        <li>Whether workers answer the wage call and trust it.</li>
+        <li>Change in payout time and dispute resolution at three pilot sites.</li>
       </ul>
     </div>
   </div>
-  <div class="foot"><span>Sayslip · Team NS</span><span>6</span></div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>7</span></div>
 </section>
+
+<section>
+  <div class="k">3 · Who pays · Proposal, to be tested in the pilot</div>
+  <h2>The builder pays. Contractors and workers use it free.</h2>
+  <div class="cols">
+    <div>
+      <p><b>Why the builder.</b> The builder carries the cost of wage disputes: stoppages, labour inspections and contractor churn. The builder also gains a wage record across all contractors on a site.</p>
+      <p><b>Why free for the others.</b> A contractor will not pay to be checked, and a worker should never pay to hear her own wage.</p>
+      <p class="src">Scale check: a site with 100 workers at about ₹600 a day pays out about ₹15.6 lakh a month (26 working days). The site plan is about 0.2% of that.</p>
+    </div>
+    <table>
+      <tr><th>Proposed plan</th><th>Price</th></tr>
+      <tr><td><b>Pilot</b>: three sites, two months</td><td>Free</td></tr>
+      <tr><td><b>Site</b>: up to 100 active workers, unlimited contractors</td><td>₹2,999 per site per month</td></tr>
+      <tr><td><b>Extra workers</b> above 100 on a site</td><td>₹25 per worker per month</td></tr>
+      <tr><td><b>Automatic phone calls</b> to workers without smartphones</td><td>At provider cost</td></tr>
+    </table>
+  </div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>8</span></div>
+</section>
+
+<section>
+  <div class="k">3 · Who it is for · Reaching people who do not use online tools</div>
+  <h2>Sayslip comes to them on WhatsApp and the phone</h2>
+  <div class="cols">
+    <div class="box"><h3>Contractor: a WhatsApp voice note</h3>
+      <ul>
+        <li>The contractor sends today’s wages as a voice note to the Sayslip WhatsApp number, as he already does with his supervisor.</li>
+        <li>Sayslip replies with the rows it heard and asks him to reply <b>1</b> to send the wage calls.</li>
+        <li>No app to install and no account screen.</li>
+      </ul></div>
+    <div class="box"><h3>Worker: an automatic phone call</h3>
+      <ul>
+        <li>Workers with a basic phone get a call that reads their wage in their language.</li>
+        <li>They answer by voice, or press <b>1</b> for yes and <b>2</b> for no.</li>
+        <li>The same rules apply: consent first, say-back above ₹1,000, disputes go to the contractor.</li>
+      </ul></div>
+  </div>
+  <p class="src"><b>Built today:</b> browser wage calls opened by link, QR code or WhatsApp share. <b>Planned:</b> WhatsApp voice notes (needs WhatsApp Business API approval) and automatic phone calls (needs a calling provider).</p>
+  <div class="foot"><span>Sayslip · Team NS</span><span>9</span></div>
+</section>
+
 
 <section>
   <div class="k">4 · What it depends on</div>
@@ -127,7 +186,7 @@ q { font-style: italic; }
     <tr><td>Browser speech and local Hindi voice</td><td>Worker replies and playback. The Docker image provides eSpeak NG for complete Hindi prompts.</td><td>Voice availability varies by browser and device.</td><td>On-screen prompts and tap controls stay available.</td></tr>
     <tr><td>Sarvam AI (optional)</td><td>Server speech recognition and synthesis for deployments with a key.</td><td>Needs a network connection and API key. Live service testing is pending.</td><td>Docker Compose supports local speech. Browser-only recognition follows the selected page language.</td></tr>
   </table>
-  <div class="foot"><span>Sayslip · Team NS</span><span>7</span></div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>10</span></div>
 </section>
 
 <section>
@@ -140,7 +199,7 @@ q { font-style: italic; }
     <tr><td>Messaging and phone delivery</td><td>Proposed SMS, WhatsApp and IVR delivery.</td><td>Provider costs and availability need validation.</td><td>Manual link sharing supports the current demo.</td></tr>
   </table>
   <p class="src">Wispr Flow was a build tool for the team. The prototype runs independently of it.</p>
-  <div class="foot"><span>Sayslip · Team NS</span><span>8</span></div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>11</span></div>
 </section>
 
 <section>
@@ -149,10 +208,11 @@ q { font-style: italic; }
   <div class="cols">
     <div class="box"><h3>What we tested</h3>
       <ul>
-        <li>233 automated tests passed without network access or API keys.</li>
-        <li>11 of 12 held-out wage transcripts produced the exact expected rows.</li>
+        <li>347 automated tests pass without network access or API keys.</li>
+        <li>15 of 15 held-out wage transcripts and 50 of 50 mixed-language sentences produced the exact expected rows.</li>
         <li>Zero false seals across 40 test replies.</li>
-        <li>Chrome tests with synthetic audio showed live mixed-language dictation and the final wage summary.</li>
+        <li>The seal chain stays valid with 16 workers confirming at the same moment.</li>
+        <li>Browser checks in English, Hindi and Telugu, and a two-phone check over HTTPS.</li>
       </ul></div>
     <div class="box"><h3>What the pilot needs to validate</h3>
       <ul>
@@ -162,7 +222,41 @@ q { font-style: italic; }
       </ul></div>
   </div>
   <p class="src">The held-out evaluation uses text transcripts. <a href="https://github.com/Nandu1729/sayslip/blob/main/docs/eval.md">Evaluation method and results</a></p>
-  <div class="foot"><span>Sayslip · Team NS</span><span>9</span></div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>12</span></div>
+</section>
+
+<section>
+  <div class="k">Built for the finale</div>
+  <h2>What changed since Round 2</h2>
+  <div class="cols">
+    <div class="box"><h3>For the worker</h3>
+      <ul>
+        <li><b>Wage history</b> on her own link: confirmed days, disputes and what is still owed, with a button to hear it.</li>
+        <li>Names the recognizer misspells (“Laxmee”, “Rameshu”) are matched to the right worker for the contractor to confirm.</li>
+      </ul></div>
+    <div class="box"><h3>For trust and the live demo</h3>
+      <ul>
+        <li>Seals stay valid when many workers confirm at once.</li>
+        <li>Wage days follow India time, not UTC.</li>
+        <li>QR codes and HTTPS let a second phone join the call.</li>
+        <li>The builder can download the register with every seal.</li>
+      </ul></div>
+  </div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>13</span></div>
+</section>
+
+<section>
+  <div class="k">5 · After the finale</div>
+  <h2>From prototype to product</h2>
+  <div class="cols3">
+    <div class="box"><h3>Accounts and people</h3>
+      <ul><li>Phone number login with a one-time code for builders and contractors.</li><li>Each builder’s sites, contractors and workers kept separate.</li><li>Workers added with phone numbers and language.</li></ul></div>
+    <div class="box"><h3>Reaching workers</h3>
+      <ul><li><b>Request a call</b>: a worker asks for her wage to be read to her again.</li><li>Automatic phone calls and WhatsApp voice notes.</li><li>Reply audio stored with each seal.</li></ul></div>
+    <div class="box"><h3>Running it as a business</h3>
+      <ul><li>Subscriptions per site, paid by UPI or card.</li><li>Hosting in India with backups and monitoring.</li><li>Terms and privacy that meet the Digital Personal Data Protection Act, 2023.</li></ul></div>
+  </div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>14</span></div>
 </section>
 
 <section>
@@ -176,17 +270,17 @@ q { font-style: italic; }
     <div class="box"><h3>Months 6 to 12</h3>
       <ul><li>Prioritise additional languages based on pilot demand.</li><li>Test whether adjacent sectors can use the same wage workflow.</li></ul></div>
   </div>
-  <div class="foot"><span>Sayslip · Team NS</span><span>10</span></div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>15</span></div>
 </section>
 
 <section class="dark">
-  <div class="k">Team NS · Round 2 submission</div>
+  <div class="k">Team NS · Finale</div>
   <h1>Three construction sites for the first field pilot</h1>
   <div class="cols" style="margin-top:10px">
     <p style="font-size:23px">The pilot will test whether workers can hear and confirm their wages in a language they choose, and whether contractors can resolve disputes at payout.</p>
     <p style="font-size:23px"><a href="https://github.com/Nandu1729/sayslip">Code and setup</a><br><a href="https://github.com/Nandu1729/sayslip/blob/main/docs/demo-script.md">Demo script</a><br><a href="https://github.com/Nandu1729/sayslip/blob/main/docs/eval.md">Evaluation results</a></p>
   </div>
   <p style="margin-top:26px">Nanda Kishore Arra and Lokasani Sai Sree, Team NS</p>
-  <div class="foot"><span>Sayslip · Team NS</span><span>11</span></div>
+  <div class="foot"><span>Sayslip · Team NS</span><span>16</span></div>
 </section>
 </body></html>

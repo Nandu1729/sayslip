@@ -16,7 +16,7 @@
 <script type="module">
 import * as V from "/static/voice.js";
 import { api, listen, canListen, speak, stopSpeaking, unlockPlayback, esc, MIC_SVG } from "/static/voice.js";
-import { displayName, getLanguage, initLanguage, languages, message, money, setLanguage, t } from "/static/i18n.js";
+import { count, displayName, getLanguage, initLanguage, languageCodes, languages, message, money, setLanguage, t } from "/static/i18n.js";
 
 const token = location.pathname.split("/").pop();
 const confirmPath = `/api/confirm/${token}`;
@@ -219,11 +219,42 @@ function showFinal() {
     <div class="say">${esc(finalError ? message(finalError) : finalSay)}</div>
     ${finalSay ? `<button class="small ghost" id="replayFinal" type="button">${phrase("replay")}</button>` : ""}
     ${finalStatus === "sent" ? `<button class="answer" id="again" style="animation:none">${PHONE}<span>${phrase("answer")}</span></button>` : ""}
+    <section class="history" id="history" aria-live="polite"></section>
     <a class="muted small" href="/">${phrase("backHome")}</a>`;
+  if (!finalError && finalStatus !== "sent") void showHistory();
   const again = screen.querySelector("#again");
   const replay = screen.querySelector("#replayFinal");
   if (replay) replay.onclick = () => speak(finalSay, getLanguage());
   if (again) again.onclick = () => { menu.disabled = false; askLanguage(); };
+}
+
+// The worker's own wage days with this contractor, shown once the call is over.
+let history;
+const DAY_STATUS = { confirmed: "confirmed", disputed: "workerDisputed", escalated: "workerEscalated",
+  needs_follow_up: "needs_follow_up", sent: "sent" };
+async function showHistory() {
+  const box = screen.querySelector("#history");
+  if (!box) return;
+  const lang = getLanguage();
+  try {
+    history = await api(`${confirmPath}/history?lang=${lang}`);
+  } catch { box.remove(); return; }
+  if (!screen.contains(box)) return;
+  const dayName = (day) => new Date(`${day}T12:00:00+05:30`)
+    .toLocaleDateString(languageCodes[lang], { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  const adjustments = (d) => [[d.advance, "advance"], [d.deduction, "deduction"], [d.paid_today, "paid"]]
+    .filter(([value]) => value).map(([value, key]) => `${phrase(key)} ${money(value)}`).join(" · ");
+  box.innerHTML = `<h2>${phrase("historyTitle")}</h2>
+    <div class="owed"><span>${phrase("historyOwed")}</span><b>${money(history.owed)}</b>
+      <button class="small ghost" id="hearOwed" type="button">${phrase("historyHear")}</button></div>
+    <p class="muted small">${phrase("historySummary", { sealed: count(history.sealed_days), disputed: count(history.disputed_days) })}</p>
+    <ol class="days">${history.days.map((d) => `<li class="day ${d.status}${d.current ? " current" : ""}">
+      <div><b>${esc(dayName(d.day))}</b>${d.current ? ` <span class="muted small">· ${phrase("historyToday")}</span>` : ""}
+        <div class="muted small">${esc(adjustments(d))}</div>
+        ${d.claimed_amount ? `<div class="small">${phrase("historyClaimed", { amount: money(d.claimed_amount) })}</div>` : ""}</div>
+      <div class="end"><b>${money(d.wage)}</b><span class="tag">${phrase(DAY_STATUS[d.status] || d.status)}</span></div>
+    </li>`).join("")}</ol>`;
+  box.querySelector("#hearOwed").onclick = () => speak(history.say, lang);
 }
 
 try {

@@ -8,7 +8,7 @@ import threading
 import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 _lock = threading.RLock()
@@ -18,6 +18,15 @@ _conn: sqlite3.Connection | None = None
 def now() -> datetime:
     """Current time. Tests replace this to move the clock."""
     return datetime.now(timezone.utc)
+
+
+# Wage days follow the site's clock. India has one time zone and no daylight saving.
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
+
+
+def today() -> str:
+    """The wage day in India time: a line recorded at 00:15 IST belongs to that new day."""
+    return now().astimezone(IST).date().isoformat()
 
 
 def iso(dt: datetime | None = None) -> str:
@@ -115,8 +124,15 @@ def run(sql: str, args: tuple = ()) -> int:
 
 @contextmanager
 def transaction() -> Iterator[None]:
+    """Run a block as one all-or-nothing unit that no other request can interleave with.
+
+    Nested use joins the outer transaction, so service functions can call each other.
+    """
     with _lock:
         connection = conn()
+        if connection.in_transaction:
+            yield
+            return
         connection.execute("BEGIN IMMEDIATE")
         with connection:
             yield
@@ -150,13 +166,15 @@ def seed_demo_workers(connection: sqlite3.Connection) -> None:
                                    (json.dumps(merged, ensure_ascii=False), worker[0]))
 
 
-def reset() -> None:
-    """Wipe all wage data and start the demo again."""
-    with _lock:
+def reset() -> int:
+    """Wipe all wage data and start the demo again. Returns how many lines were removed."""
+    with transaction():
         c = conn()
+        removed = c.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
         for table in ("entries", "seals", "disputes", "audit_log"):
             c.execute(f"DELETE FROM {table}")
         seed(c)
+        return removed
 
 
 def workers() -> list[dict]:
