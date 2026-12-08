@@ -2,6 +2,22 @@
 
 The hackathon page says shortlisted teams build and demo in person in front of Wispr leadership, AI founders and investors. This page is the checklist for that day. Nothing here needs an API key.
 
+## Recommended setup: no Docker, Chrome speech, public link
+
+This gives the best microphone and a QR code that opens on any phone. It needs internet at the venue (a phone hotspot is enough).
+
+```bash
+brew install cloudflared
+```
+
+```bash
+scripts/run-mac.sh --tunnel
+```
+
+The script prints a `https://….trycloudflare.com` address. Open `http://localhost:8000/contractor` on the Mac in Chrome. QR codes and worker links point to the public address. Keep the page language on **English** and say: “Lakshmi ki six hundred, advance ek sau. Ramesh ko saat sau. Mary twelve hundred.” For a Hindi-only sentence, switch the page to **हिन्दी**.
+
+The tunnel address changes each time the script starts, so start it once before going on stage and leave it running. Docker below stays as the offline backup: it needs no internet but listens more slowly.
+
 ## The day before
 
 1. Pull the latest code and build the image at home, on good internet. The first build downloads a recognition model of about 547 MiB and compiles the recognizer, so do not leave it for the venue Wi-Fi.
@@ -53,7 +69,7 @@ A phone's browser only allows the microphone on an HTTPS address. Docker Compose
 4. Send a wage call and tap **Show QR**. The QR code now points at the HTTPS address.
 5. Scan it with the phone and accept the same warning once. The worker's call opens with the microphone available. The reply buttons work even without the microphone.
 
-A `cloudflared tunnel --url http://localhost:8000` address also works, with `PUBLIC_URL` set to it, and avoids the certificate warning.
+If the phone cannot open the `:8443` address (venue Wi-Fi often keeps devices apart, or the Mac firewall blocks it), use `scripts/run-mac.sh --tunnel` from the recommended setup instead. Its public address works from any network with no certificate warning.
 
 **If the network fails,** put the contractor window and the worker window side by side on `localhost:8000`. Everything works offline once the image is built.
 

@@ -21,6 +21,16 @@ Open [localhost:8000](http://localhost:8000) and allow microphone access. Docker
 
 Use Chrome on desktop or Android for the voice demo. The first Docker build downloads the approximately 547 MiB recognition model and supplies a Hindi voice. Sample and typed input can also create draft wages.
 
+### Run on a Mac without Docker (best microphone)
+
+Docker on a Mac runs the offline recognizer on the processor alone, which is slow. Without Docker, the microphone uses Chrome's own recognizer: fast and accurate for Hindi-English, and it needs internet.
+
+```bash
+scripts/run-mac.sh --tunnel
+```
+
+The script makes a `.venv`, installs the requirements and starts the app on [localhost:8000](http://localhost:8000). With `--tunnel` it also opens a free public HTTPS address through `cloudflared` (`brew install cloudflared`, no account), and every QR code and worker link points there, so a phone on any network can open it without a certificate warning. Without `--tunnel`, phones on the same Wi-Fi use `https://<this Mac>:8443`.
+
 ### Try the loop in one minute
 
 1. Open **Contractor** and choose the page language at the top right. Tap the microphone and say “లక్ష్మికి six hundred, advance एक सौ. रमेश को सात सौ.” Watch the live transcript, then tap again to finish. You can also use a sample.
@@ -92,7 +102,7 @@ python scripts/eval.py
 
 `scripts/eval.py` scores the pipeline on the sentences in `samples/` and writes [docs/eval.md](docs/eval.md) with numbers from that run, including a held-out set that was never used to tune the rules.
 
-The project passes 358 automated tests without API keys or network access. The suite covers amount parsing, mixed-language transcripts, wage review and sending, worker replies, disputes, seal integrity, link expiry and the HTTP API.
+The project passes 362 automated tests without API keys or network access. The suite covers amount parsing, mixed-language transcripts, wage review and sending, worker replies, disputes, seal integrity, link expiry and the HTTP API.
 
 ## Layout
 

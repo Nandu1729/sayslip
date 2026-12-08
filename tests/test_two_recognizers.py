@@ -74,3 +74,18 @@ def test_stt_preview_ignores_alternative(client, offline_heard):
     out = client.post("/api/stt?preview=true", files={"audio": ("a.webm", b"x")},
                       data={"lang": "auto", "alternative": "Ramesh 700"}).json()
     assert out == {"transcript": "Ramesh"}
+
+
+@pytest.mark.parametrize("heard", [
+    "Lakshmi ki six hundred, advance ek sau. Ramesh ko saat sau. Mary twelve hundred.",
+    "lakshmi ki six hundred advance ek sau ramesh ko saat sau mary twelve hundred",
+    "Lakshmi ki 600 advance 100 Ramesh ko 700 Mary 1200",
+    "लक्ष्मी को 600 एडवांस 100 रमेश को 700 मैरी को 1200",
+])
+def test_chrome_style_transcripts_of_the_demo_sentence(heard, monkeypatch):
+    from app import db
+    from app.extraction import extract_rows
+    monkeypatch.setenv("DEMO_ROSTER_ONLY", "1")
+    rows = extract_rows(heard, db.selectable_workers(), by_sound=True)
+    assert [(r["worker_name"], r["wage"], r["advance"], r["flag"]) for r in rows] == [
+        ("Lakshmi", 600, 100, ""), ("Ramesh", 700, 0, ""), ("Mary", 1200, 0, "")]
