@@ -102,7 +102,7 @@ python scripts/eval.py
 
 `scripts/eval.py` scores the pipeline on the sentences in `samples/` and writes [docs/eval.md](docs/eval.md) with numbers from that run, including a held-out set that was never used to tune the rules.
 
-The project passes 363 automated tests without API keys or network access. The suite covers amount parsing, mixed-language transcripts, wage review and sending, worker replies, disputes, seal integrity, link expiry and the HTTP API.
+The project passes 364 automated tests without API keys or network access. The suite covers amount parsing, mixed-language transcripts, wage review and sending, worker replies, disputes, seal integrity, link expiry and the HTTP API.
 
 ## Layout
 

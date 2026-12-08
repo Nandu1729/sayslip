@@ -255,8 +255,14 @@ def line(lang: str, key: str, **values) -> str:
 def readback(entries: list[dict], lang: str) -> str:
     demo = db.demo_roster()
     return " ".join(
-        line(lang, "unassigned_readback", wage=e["wage"]) if demo and not e["worker_id"]
-        else line(lang, "readback", name=worker_names(e)[lang], wage=e["wage"])
+        " ".join([
+            line(lang, "unassigned_readback", wage=e["wage"]) if demo and not e["worker_id"]
+            else line(lang, "readback", name=worker_names(e)[lang], wage=e["wage"]),
+            # Say every amount on the row, so the contractor hears the advance too.
+            *(line(lang, key, **{field: e[field]})
+              for field, key in (("advance", "q_advance"), ("deduction", "q_deduction"),
+                                 ("paid_today", "q_paid"))
+              if e.get(field) and not (demo and not e["worker_id"]))])
         for e in entries
     )
 

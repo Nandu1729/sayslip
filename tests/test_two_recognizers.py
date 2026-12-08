@@ -100,3 +100,11 @@ def test_a_worker_inside_misheard_words_keeps_a_row(monkeypatch):
     assert [(r["worker_name"], r["wage"]) for r in rows] == [("Lakshmi", 600), ("Ramesh", 0), ("Mary", 1200)]
     assert rows[1]["flag"] == "No wage heard for this worker."
     assert extract_rows("Mary Jane 700", db.selectable_workers())[0]["worker_id"] is None
+
+
+def test_summary_says_advance_deduction_and_cash_paid():
+    rows = service.capture("Lakshmi ki 600, advance 100. Ramesh ko 700. Mary 1200, paid 500", 1)
+    assert service.readback(rows, "en") == ("Lakshmi, 600 rupees. Advance 100 rupees. Ramesh, 700 rupees. "
+                                            "Mary, 1200 rupees. Paid in hand today 500 rupees.")
+    assert "एडवांस एक सौ रुपये" in service.readback(rows, "hi")
+    assert "అడ్వాన్స్ వంద రూపాయలు" in service.readback(rows, "te")
