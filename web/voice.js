@@ -32,8 +32,8 @@ let serverTooSlow = false;
 export const serverSpeechSlow = () => serverTooSlow;
 
 // Which recognizer the contractor microphone uses when the offline one is installed:
-// "both" compares the offline text with Chrome's and keeps the better wage rows,
-// "browser" uses only Chrome's (fast, needs internet), "offline" only the server's.
+// "both" compares the server's text (offline recognizer or Sarvam) with Chrome's and keeps
+// the better wage rows, "browser" uses only Chrome's, "offline" only the server's.
 export const ENGINES = ["both", "browser", "offline"];
 let engine = "both";
 try { if (ENGINES.includes(localStorage.getItem("sayslip.micEngine"))) engine = localStorage.getItem("sayslip.micEngine"); } catch {}
@@ -55,7 +55,8 @@ const SPEECH_ERRORS = { "not-allowed": "micBlocked", "service-not-allowed": "mic
 
 const recordingProvider = async (lang) => {
   const { active } = (await status()).speech;
-  if (active === "local" && (serverTooSlow || engine === "browser")) return null;
+  if (active === "local" && serverTooSlow) return null;
+  if ((active === "local" || active === "sarvam") && engine === "browser") return null;
   return active === "sarvam" || (active === "local" && lang === "auto") ? active : null;
 };
 
@@ -144,7 +145,7 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing, pro
     throw error;
   }
   let latestServer = "";
-  const shadow = continuous && provider === "local"
+  const shadow = continuous && (provider === "local" || engine === "both")
     ? browserShadow(getLanguage(), (text) => { if (!latestServer) onText(text); })
     : { text: () => "", stop: () => {} };
   let rec;
@@ -202,7 +203,7 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing, pro
     // text with the recording so the server can keep whichever version reads better.
     await new Promise((resolve) => setTimeout(resolve, 700));
     shadow.stop();
-    const alternative = provider === "local" && engine === "both" ? fallback() : "";
+    const alternative = engine === "both" ? fallback() : "";
     const controller = new AbortController();
     const slow = provider === "local" ? setTimeout(() => controller.abort(), SERVER_WAIT_MS) : null;
     try {

@@ -56,6 +56,7 @@ const phrase = (key, values) => esc(t(key, values));
 let session, contractors = [], workers = [], demoRoster = false, entries = [], contractor = 1;
 const nameEdits = new Map();
 const pendingEdits = new Map();
+let speechActive = "browser";
 let ready = false, serverSpeech = false, micAvailable = true, processing = false, sending = false;
 let heard = {}, heardKey = "transcriptPlaceholder", liveTranscript = "";
 let lastJson, publicUrl = "";
@@ -91,7 +92,8 @@ function renderMic() {
   $("speechMode").textContent = ready ? t(mixedSpeech() ? "mixedMic" : "browserMicLimit") : "";
   $("engineRow").classList.toggle("hidden", !(ready && serverSpeech));
   $("engine").innerHTML = V.ENGINES.map((name) =>
-    `<option value="${name}" ${name === V.micEngine() ? "selected" : ""}>${phrase("engine_" + name)}</option>`).join("");
+    `<option value="${name}" ${name === V.micEngine() ? "selected" : ""}>${phrase(
+      "engine_" + name + (speechActive === "sarvam" && name !== "browser" ? "_sarvam" : ""))}</option>`).join("");
   const listeningText = session && !processing ? liveTranscript : "";
   $("heard").textContent = listeningText || heard[getLanguage()] || t(heardKey);
 }
@@ -415,7 +417,8 @@ try {
   demoRoster = settings.demo_roster;
   publicUrl = settings.public_url || "";
   contractor = contractors[0].id;
-  serverSpeech = ["sarvam", "local"].includes(settings.speech.active);
+  speechActive = settings.speech.active;
+  serverSpeech = ["sarvam", "local"].includes(speechActive);
   micAvailable = V.secure && await canListen(microphoneLanguage());
   ready = true;
   $("noMic").open = !micAvailable;

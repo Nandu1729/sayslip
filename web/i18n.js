@@ -72,6 +72,8 @@ const strings = {
   engine_both: ["Offline and Chrome, keep the better one (recommended)", "ऑफ़लाइन और Chrome, बेहतर वाला रखें (सुझाया गया)", "ఆఫ్‌లైన్, Chrome రెండూ, మెరుగైనది ఉంచండి (సిఫార్సు)"],
   engine_browser: ["Chrome only (faster, needs internet)", "सिर्फ़ Chrome (तेज़, इंटरनेट चाहिए)", "Chrome మాత్రమే (వేగం, ఇంటర్నెట్ కావాలి)"],
   engine_offline: ["Offline only (no internet)", "सिर्फ़ ऑफ़लाइन (बिना इंटरनेट)", "ఆఫ్‌లైన్ మాత్రమే (ఇంటర్నెట్ లేకుండా)"],
+  engine_both_sarvam: ["Sarvam and Chrome, keep the better one (recommended)", "Sarvam और Chrome, बेहतर वाला रखें (सुझाया गया)", "Sarvam, Chrome రెండూ, మెరుగైనది ఉంచండి (సిఫార్సు)"],
+  engine_offline_sarvam: ["Sarvam only (needs internet)", "सिर्फ़ Sarvam (इंटरनेट चाहिए)", "Sarvam మాత్రమే (ఇంటర్నెట్ కావాలి)"],
   otherHeard: ["The other recognizer heard:", "दूसरे पहचानने वाले ने सुना:", "మరో గుర్తించేది విన్నది:"],
   useOther: ["Use this instead", "इसे इस्तेमाल करें", "దీన్ని వాడండి"],
   micHint: ["Tap, speak, tap again to finish", "दबाएँ, बोलें, फिर बंद करने के लिए दबाएँ", "నొక్కి మాట్లాడండి, ముగించడానికి మళ్లీ నొక్కండి"],
