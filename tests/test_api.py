@@ -285,7 +285,7 @@ def test_sarvam_distinguishes_mixed_capture_from_call_language(client, monkeypat
     monkeypatch.setattr(speech.httpx, "AsyncClient", fake_client)
     for lang in ("auto", "hi"):
         result = client.post("/api/stt", files={"audio": ("test.webm", b"test audio")}, data={"lang": lang})
-        assert result.json() == {"transcript": "पाँच सौ"}
+        assert result.json()["transcript"] == "पाँच सौ"
     assert b"\r\n\r\ncodemix\r\n" in requests[0] and b"\r\n\r\nunknown\r\n" in requests[0]
     assert b"\r\n\r\ntranscribe\r\n" in requests[1] and b"\r\n\r\nhi-IN\r\n" in requests[1]
     assert b'name="keyterms"' in requests[0] and "लक्ष्मी".encode() in requests[0]
@@ -321,7 +321,7 @@ def test_sarvam_transcribes_full_recording_after_duration_error(client, monkeypa
     monkeypatch.setattr(local_speech, "_decode_audio", decode)
     monkeypatch.setattr(speech.httpx, "AsyncClient", fake_client)
     result = client.post("/api/stt", files={"audio": ("test.webm", b"long recording")}, data={"lang": "auto"})
-    assert result.json() == {"transcript": "Ramesh 700. Mary 500."}
+    assert result.json()["transcript"] == "Ramesh 700. Mary 500."
     assert frame_counts == [25 * 16000, 6 * 16000]
 
 

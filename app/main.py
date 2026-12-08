@@ -345,15 +345,28 @@ def reset(body: ResetIn | None = None):
 
 @app.post("/api/stt")
 async def stt(audio: UploadFile = File(...), lang: Literal["en", "hi", "te", "auto"] = Form("en"),
-              preview: bool = False):
+              alternative: str = Form(""), preview: bool = False):
+    """Transcribe a recording. `alternative` is what the browser's own recognizer heard;
+    the reply keeps whichever text gives better wage rows and returns the other too."""
     limit = 12 * 1024 * 1024
     recording = await audio.read(limit + 1)
     if len(recording) > limit:
         raise RuleError("Recording is too large", 413)
+    alternative = alternative[:MAX_CAPTURE_CHARS]
     if not recording:
-        return {"transcript": ""}
-    text = await speech.transcribe(recording, audio.filename or "audio.webm", lang, preview=preview)
-    return {"transcript": service.redact(text) if preview else text}
+        return {"transcript": alternative, "source": "browser", "other": ""}
+    try:
+        text = await speech.transcribe(recording, audio.filename or "audio.webm", lang, preview=preview)
+    except Exception:
+        if preview or not alternative.strip():
+            raise
+        text = ""
+    if preview:
+        return {"transcript": service.redact(text)}
+    chosen, source = service.better_transcript(text, alternative)
+    other = alternative if source == "server" else text
+    return {"transcript": chosen, "source": source,
+            "other": other.strip() if other.strip() != chosen.strip() else ""}
 
 
 @app.post("/api/tts")

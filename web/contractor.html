@@ -20,7 +20,10 @@
     <button id="mic" class="mic"></button>
     <div id="micHint" class="muted small"></div>
     <div id="speechMode" class="muted small"></div>
+    <label id="engineRow" class="muted small hidden" style="display:block;margin-top:6px"><span data-i18n="engine"></span>
+      <select id="engine" style="width:auto;margin-left:6px"></select></label>
     <div id="heard" class="heard" aria-live="polite" style="margin-top:12px;text-align:left"></div>
+    <div id="other" class="other small hidden"></div>
     <details id="noMic" style="margin-top:12px;text-align:left">
       <summary data-i18n="noMic">No microphone? Use a sample or type</summary>
       <div class="chips" id="samples" style="margin:8px 0"></div>
@@ -56,7 +59,7 @@ const pendingEdits = new Map();
 let ready = false, serverSpeech = false, micAvailable = true, processing = false, sending = false;
 let heard = {}, heardKey = "transcriptPlaceholder", liveTranscript = "";
 let lastJson, publicUrl = "";
-const mixedSpeech = () => serverSpeech && !V.serverSpeechSlow();
+const mixedSpeech = () => serverSpeech && !V.serverSpeechSlow() && V.micEngine() !== "browser";
 const microphoneLanguage = () => mixedSpeech() ? "auto" : getLanguage();
 mic.innerHTML = MIC_SVG + "<span></span>";
 
@@ -86,6 +89,9 @@ function renderMic() {
   mic.setAttribute("aria-busy", String(processing));
   $("micHint").textContent = t(micAvailable ? "micHint" : V.micProblem || "micError");
   $("speechMode").textContent = ready ? t(mixedSpeech() ? "mixedMic" : "browserMicLimit") : "";
+  $("engineRow").classList.toggle("hidden", !(ready && serverSpeech));
+  $("engine").innerHTML = V.ENGINES.map((name) =>
+    `<option value="${name}" ${name === V.micEngine() ? "selected" : ""}>${phrase("engine_" + name)}</option>`).join("");
   const listeningText = session && !processing ? liveTranscript : "";
   $("heard").textContent = listeningText || heard[getLanguage()] || t(heardKey);
 }
@@ -132,6 +138,18 @@ async function capture(text) {
   }
 }
 
+// After a recording, offer the other recognizer's text in one tap when it differs.
+let otherText = "";
+function showOther(text) {
+  otherText = text || "";
+  const box = $("other");
+  box.classList.toggle("hidden", !otherText);
+  if (!otherText) return box.replaceChildren();
+  box.innerHTML = `<span class="muted">${phrase("otherHeard")}</span> “${esc(otherText)}”
+    <button class="small ghost" id="useOther">${phrase("useOther")}</button>`;
+  $("useOther").onclick = () => { const text = otherText; showOther(""); capture(text); };
+}
+
 function microphoneProblem() {
   $("noMic").open = true;
   showHeard({}, V.micProblem || "micError");
@@ -153,6 +171,7 @@ mic.onclick = async () => {
   mic.disabled = $("who").disabled = true;
   V.stopSpeaking();
   liveTranscript = "";
+  showOther("");
   showHeard({}, "listen");
   try {
     session = await listen(microphoneLanguage(), {
@@ -166,7 +185,10 @@ mic.onclick = async () => {
     session = null;
     mic.disabled = true;
     if (text === "__denied__") microphoneProblem();
-    else await capture(text);
+    else {
+      await capture(text);
+      showOther(V.lastHeard().other);
+    }
   } catch { microphoneProblem(); }
   finally {
     session = null;
@@ -174,6 +196,11 @@ mic.onclick = async () => {
     mic.disabled = $("who").disabled = false;
     renderMic();
   }
+};
+$("engine").onchange = async () => {
+  V.setMicEngine($("engine").value);
+  micAvailable = V.secure && await canListen(microphoneLanguage());
+  renderMic();
 };
 $("typed").onsubmit = (event) => {
   event.preventDefault();

@@ -31,6 +31,22 @@ const SERVER_WAIT_MS = 30_000;
 let serverTooSlow = false;
 export const serverSpeechSlow = () => serverTooSlow;
 
+// Which recognizer the contractor microphone uses when the offline one is installed:
+// "both" compares the offline text with Chrome's and keeps the better wage rows,
+// "browser" uses only Chrome's (fast, needs internet), "offline" only the server's.
+export const ENGINES = ["both", "browser", "offline"];
+let engine = "both";
+try { if (ENGINES.includes(localStorage.getItem("sayslip.micEngine"))) engine = localStorage.getItem("sayslip.micEngine"); } catch {}
+export const micEngine = () => engine;
+export function setMicEngine(value) {
+  if (!ENGINES.includes(value)) return;
+  engine = value;
+  try { localStorage.setItem("sayslip.micEngine", value); } catch {}
+}
+// What the last recording produced: which recognizer's text was kept, and the other text.
+let lastResult = { source: "", other: "" };
+export const lastHeard = () => lastResult;
+
 // Name the real reason a microphone failed, so the fix is clear.
 const MEDIA_ERRORS = { NotAllowedError: "micBlocked", SecurityError: "micBlocked", NotFoundError: "micMissing",
   OverconstrainedError: "micMissing", NotReadableError: "micBusy", AbortError: "micBusy" };
@@ -39,7 +55,7 @@ const SPEECH_ERRORS = { "not-allowed": "micBlocked", "service-not-allowed": "mic
 
 const recordingProvider = async (lang) => {
   const { active } = (await status()).speech;
-  if (active === "local" && serverTooSlow) return null;
+  if (active === "local" && (serverTooSlow || engine === "browser")) return null;
   return active === "sarvam" || (active === "local" && lang === "auto") ? active : null;
 };
 
@@ -80,6 +96,7 @@ export async function listen(lang, { onText = () => {}, onProcessing = () => {},
   const provider = await recordingProvider(lang);
   if (provider) return listenServer(lang, { maxMs, continuous, onText, onProcessing, provider });
   if (!SR) throw new Error("micError");
+  lastResult = { source: "browser", other: "" };
 
   const rec = new SR();
   rec.lang = languageCodes[lang] || languageCodes[getLanguage()];
@@ -142,8 +159,9 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing, pro
   const previewUntil = provider === "sarvam" ? Date.now() + 25_000 : Infinity;
   const done = new Promise((resolve) => (finish = resolve));
   const release = () => stream.getTracks().forEach((track) => track.stop());
-  const recordingForm = () => {
+  const recordingForm = (alternative = "") => {
     const form = new FormData();
+    if (alternative) form.append("alternative", alternative);
     const extension = rec.mimeType.includes("mp4") ? "mp4" : rec.mimeType.includes("ogg") ? "ogg" : "webm";
     form.append("audio", new Blob(chunks, { type: rec.mimeType }), `audio.${extension}`);
     form.append("lang", lang);
@@ -176,19 +194,25 @@ async function listenServer(lang, { maxMs, continuous, onText, onProcessing, pro
   rec.onstop = async () => {
     preview?.abort();
     release();
-    // Give the browser recognizer a moment to finalise its last words.
+    lastResult = { source: "", other: "" };
     const fallback = () => shadow.text();
-    setTimeout(shadow.stop, 600);
-    if (!chunks.length) return finish(fallback());
+    if (!chunks.length) { shadow.stop(); return finish(fallback()); }
     onProcessing();
+    // Give the browser recognizer a moment to finalise its last words, then send its
+    // text with the recording so the server can keep whichever version reads better.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    shadow.stop();
+    const alternative = provider === "local" && engine === "both" ? fallback() : "";
     const controller = new AbortController();
     const slow = provider === "local" ? setTimeout(() => controller.abort(), SERVER_WAIT_MS) : null;
     try {
-      const { transcript } = await api("/api/stt", { method: "POST", body: recordingForm(), signal: controller.signal });
-      finish(transcript || fallback());
+      const out = await api("/api/stt", { method: "POST", body: recordingForm(alternative), signal: controller.signal });
+      lastResult = { source: out.source || provider, other: out.other || "" };
+      finish(out.transcript || fallback());
     } catch {
       if (controller.signal.aborted) serverTooSlow = true;
       const text = fallback();
+      lastResult = { source: "browser", other: "" };
       if (text) return finish(text);
       micProblem = controller.signal.aborted ? "micSlow" : "micError";
       finish("__denied__");

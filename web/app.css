@@ -132,3 +132,6 @@ body.phone { background: #0d1b2a; color: #fff; min-height: 100vh; }
 ol.steps { padding-left: 22px; } ol.steps li { margin: 6px 0; }
 table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .scroll { overflow-x: auto; }
+
+.other { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line, #c9ced8); border-radius: 10px; text-align: left; }
+.other button { margin-left: 6px; }

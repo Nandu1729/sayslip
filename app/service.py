@@ -83,6 +83,28 @@ def move(entry: dict, new_status: str, detail: str = "") -> None:
     entry["status"] = new_status
 
 
+def transcript_score(transcript: str) -> int:
+    """How usable a transcript is as wage rows: complete rows count most, flagged ones less."""
+    score = 0
+    for row in extract_rows(redact(transcript or ""), db.selectable_workers(), by_sound=db.demo_roster()):
+        if row["worker_id"] and row["wage"]:
+            score += 2 if row["flag"] else 4
+        elif row["worker_id"] or row["wage"]:
+            score += 1
+    return score
+
+
+def better_transcript(offline: str, browser: str) -> tuple[str, str]:
+    """Two recognizers heard the same recording. Keep the one that gives better wage rows.
+    A tie keeps the server text, which handles mixed languages."""
+    offline, browser = (offline or "").strip(), (browser or "").strip()
+    if not browser:
+        return offline, "server"
+    if not offline or transcript_score(browser) > transcript_score(offline):
+        return browser, "browser"
+    return offline, "server"
+
+
 def capture(transcript: str, contractor_id: int, day: str | None = None) -> list[dict]:
     """Save a spoken wage sentence as draft rows."""
     transcript = redact(transcript).strip()
