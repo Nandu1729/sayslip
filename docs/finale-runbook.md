@@ -16,6 +16,14 @@ scripts/run-mac.sh --tunnel
 
 The script prints a `https://….trycloudflare.com` address. Open `http://localhost:8000/contractor` on the Mac in Chrome. QR codes and worker links point to the public address. Keep the page language on **English** and say: “Lakshmi ki six hundred, advance ek sau. Ramesh ko saat sau. Mary twelve hundred.” For a Hindi-only sentence, switch the page to **हिन्दी**.
 
+**Sarvam (better for mixed Hindi, Telugu and English).** Put the key in a file named `.env` in the `sayslip` folder, never in `.env.example`, which is shared on GitHub:
+
+```bash
+echo "SARVAM_API_KEY=paste-your-key-here" >> .env
+```
+
+The script then prints `Speech: Sarvam`. `.env` is in `.gitignore`, so it is never committed.
+
 The tunnel address changes each time the script starts, so start it once before going on stage and leave it running. Docker below stays as the offline backup: it needs no internet but listens more slowly.
 
 ## The day before

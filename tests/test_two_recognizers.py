@@ -89,3 +89,14 @@ def test_chrome_style_transcripts_of_the_demo_sentence(heard, monkeypatch):
     rows = extract_rows(heard, db.selectable_workers(), by_sound=True)
     assert [(r["worker_name"], r["wage"], r["advance"], r["flag"]) for r in rows] == [
         ("Lakshmi", 600, 100, ""), ("Ramesh", 700, 0, ""), ("Mary", 1200, 0, "")]
+
+
+def test_a_worker_inside_misheard_words_keeps_a_row(monkeypatch):
+    """Chrome heard "advance ek sau. Ramesh ko saat sau" as "Advanced EX Ramesh thought so"."""
+    from app import db
+    from app.extraction import extract_rows
+    rows = extract_rows("Lakshmiki 600 Advanced EX Ramesh thought so Mary 1200",
+                        db.selectable_workers(), by_sound=True)
+    assert [(r["worker_name"], r["wage"]) for r in rows] == [("Lakshmi", 600), ("Ramesh", 0), ("Mary", 1200)]
+    assert rows[1]["flag"] == "No wage heard for this worker."
+    assert extract_rows("Mary Jane 700", db.selectable_workers())[0]["worker_id"] is None

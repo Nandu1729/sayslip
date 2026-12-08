@@ -208,9 +208,22 @@ def _worker_spans(transcript: str, toks: list[Tok], workers: list[dict], by_soun
                 yield i, j - 1, worker, stem
                 i = j
                 continue
-        cue = (j < len(toks) and (
-            toks[j].value is not None or toks[j].text in _NAME_CUES or toks[j].text in _FIELD_OF
-        )) or (i >= 2 and toks[i - 1].text == "for" and toks[i - 2].value is not None)
+        def has_cue(j):
+            return (j < len(toks) and (
+                toks[j].value is not None or toks[j].text in _NAME_CUES or toks[j].text in _FIELD_OF
+            )) or (i >= 2 and toks[i - 1].text == "for" and toks[i - 2].value is not None)
+        if not known and j - i > 1 and not has_cue(j):
+            # A recognizer can run misheard words into a name: "EX Ramesh thought so".
+            # A run like that would be dropped, losing the worker. A known worker's
+            # name inside it starts that worker's row instead.
+            inner = next((k for k in range(i, j)
+                          if _match_worker(transcript[toks[k].start:toks[k].end], workers)), None)
+            if inner is not None:
+                i, j = inner, inner + 1
+                raw_name = clean_name(transcript[toks[i].start:toks[i].end])
+                name = _candidate_name(raw_name)
+                known = _match_worker(raw_name, workers)
+        cue = has_cue(j)
         if by_sound and not known and cue and valid_name(name):
             near = sounds_like_worker(raw_name, workers) or sounds_like_worker(name, workers)
             if near:
